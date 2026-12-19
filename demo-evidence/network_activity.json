@@ -1,0 +1,7 @@
+﻿[
+  {"event_id":"NET001","timestamp":"2026-12-18T09:05:00+05:30","event_type":"network_connection","user_id":"user_101","ip_address":"192.0.2.10","device_id":"device_A","target":"internal-server","summary":"Connection to internal server"},
+  {"event_id":"NET002","timestamp":"2026-12-18T09:35:00+05:30","event_type":"network_connection","user_id":"user_202","ip_address":"198.51.100.20","device_id":"device_B","target":"external-server","summary":"Connection to external server"},
+  {"event_id":"NET003","timestamp":"2026-12-18T10:20:00+05:30","event_type":"network_connection","user_id":"user_303","ip_address":"203.0.113.5","device_id":"device_C","target":"mail-server","summary":"Connection to mail server"},
+  {"event_id":"NET004","timestamp":"2026-12-18T10:45:00+05:30","event_type":"network_connection","user_id":"user_202","ip_address":"198.51.100.20","device_id":"device_B","target":"payment-server","summary":"Connection to payment server"},
+  {"event_id":"NET005","timestamp":"2026-12-18T11:20:00+05:30","event_type":"network_connection","user_id":"user_303","ip_address":"203.0.113.5","device_id":"device_C","target":"mail-server","summary":"Repeated connection to mail server"}
+]

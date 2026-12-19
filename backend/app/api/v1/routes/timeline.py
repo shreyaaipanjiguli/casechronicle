@@ -32,6 +32,10 @@ def get_case_timeline_endpoint(
     search: str | None = Query(default=None, description="Search across identifiers, event type, and summary"),
     evidence_file_id: uuid.UUID | None = Query(default=None, description="Filter by source evidence file"),
     event_type: str | None = Query(default=None, description="Filter by normalized event type"),
+    activity_category: str | None = Query(
+        default=None,
+        description="Friendly activity category (all, login, network, file, download, transaction, other)",
+    ),
     user: str | None = Query(default=None, description="Filter by user/actor identifier"),
     ip: str | None = Query(default=None, description="Filter by source IP"),
     device: str | None = Query(default=None, description="Filter by device identifier"),
@@ -55,6 +59,7 @@ def get_case_timeline_endpoint(
         search=search,
         evidence_file_id=evidence_file_id,
         event_type=event_type,
+        activity_category=activity_category,
         user=user,
         ip=ip,
         device=device,

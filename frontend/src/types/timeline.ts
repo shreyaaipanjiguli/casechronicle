@@ -48,6 +48,7 @@ export interface TimelineQueryParams {
   search?: string;
   evidence_file_id?: string;
   event_type?: string;
+  activity_category?: string;
   user?: string;
   ip?: string;
   device?: string;

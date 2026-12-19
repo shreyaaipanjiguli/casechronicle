@@ -83,10 +83,11 @@ class ReusableMappingHint(BaseModel):
 
 
 class FieldMappingResponse(BaseModel):
-    """Current mapping state, auto-detected suggestions, and reusable mappings."""
+    """Current mapping state, auto-detected suggestions, sample values, and reusable mappings."""
 
     evidence_id: uuid.UUID
     detected_headers: list[str]
+    sample_values: dict[str, list[str]] = Field(default_factory=dict)
     suggestions: dict[str, FieldSuggestionItem]
     mapping: dict[str, str]
     source_timezone: str | None

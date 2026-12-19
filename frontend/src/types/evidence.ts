@@ -59,6 +59,7 @@ export interface ReusableMappingHint {
 export interface FieldMappingResponse {
   evidence_id: string;
   detected_headers: string[];
+  sample_values: Record<string, string[]>;
   suggestions: Record<string, FieldSuggestionItem>;
   mapping: Record<string, string>;
   source_timezone: string | null;

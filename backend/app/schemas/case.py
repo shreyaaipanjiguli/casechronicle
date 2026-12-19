@@ -87,7 +87,7 @@ class CaseUpdate(BaseModel):
 
 
 class CaseResponse(BaseModel):
-    """Serialized investigation case with real database-derived evidence count."""
+    """Serialized investigation case with real database-derived counts."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -98,6 +98,10 @@ class CaseResponse(BaseModel):
     status: str
     default_timezone: str
     evidence_count: int = 0
+    valid_events_count: int = 0
+    invalid_records_count: int = 0
+    findings_count: int = 0
+    entities_count: int = 0
     created_at: datetime
     updated_at: datetime
     archived_at: datetime | None = None

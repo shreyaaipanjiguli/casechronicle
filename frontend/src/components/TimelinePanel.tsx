@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  Activity,
   ArrowUpDown,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  CreditCard,
+  Download,
   Eye,
-  Filter,
+  FileText,
+  Globe,
+  Laptop,
   Loader2,
+  LogIn,
   Search,
+  User,
 } from "lucide-react";
 import { Card } from "./Card";
 import { EmptyState } from "./EmptyState";
@@ -13,11 +22,105 @@ import { RawEventInspectorModal } from "./RawEventInspectorModal";
 import { StatusPill } from "./StatusPill";
 import { extractApiError } from "../services/apiClient";
 import { getCaseTimeline } from "../services/timelineService";
-import type { TimelineQueryParams, TimelineResponse } from "../types/timeline";
+import type {
+  TimelineEventItem,
+  TimelineQueryParams,
+  TimelineResponse,
+} from "../types/timeline";
 import { formatUtcTimestamp } from "../utils/formatters";
 
 interface TimelinePanelProps {
   caseId: string;
+}
+
+const ACTIVITY_CATEGORIES: { id: string; label: string }[] = [
+  { id: "all", label: "All activity" },
+  { id: "login", label: "Login activity" },
+  { id: "network", label: "Network activity" },
+  { id: "file", label: "File activity" },
+  { id: "download", label: "Downloads" },
+  { id: "transaction", label: "Transactions" },
+  { id: "other", label: "Other activity" },
+];
+
+function getActivityMeta(eventType: string | null) {
+  const lower = (eventType ?? "").toLowerCase();
+  if (
+    lower.includes("login") ||
+    lower.includes("logout") ||
+    lower.includes("signin") ||
+    lower.includes("auth")
+  ) {
+    return {
+      icon: LogIn,
+      badge: "bg-blue-50 text-blue-600 ring-blue-100",
+      dot: "bg-blue-500",
+      friendlyLabel: lower.includes("logout")
+        ? "Signed out"
+        : lower.includes("login")
+          ? "Signed in"
+          : eventType ?? "Account activity",
+    };
+  }
+  if (
+    lower.includes("network") ||
+    lower.includes("http") ||
+    lower.includes("connection") ||
+    lower.includes("token")
+  ) {
+    return {
+      icon: Globe,
+      badge: "bg-indigo-50 text-indigo-600 ring-indigo-100",
+      dot: "bg-indigo-500",
+      friendlyLabel: eventType?.replace(/_/g, " ") || "Network activity",
+    };
+  }
+  if (lower.includes("download") || lower.includes("export")) {
+    return {
+      icon: Download,
+      badge: "bg-rose-50 text-rose-600 ring-rose-100",
+      dot: "bg-rose-500",
+      friendlyLabel: eventType?.replace(/_/g, " ") || "Download",
+    };
+  }
+  if (
+    lower.includes("transaction") ||
+    lower.includes("payment") ||
+    lower.includes("wire") ||
+    lower.includes("transfer")
+  ) {
+    return {
+      icon: CreditCard,
+      badge: "bg-teal-50 text-teal-600 ring-teal-100",
+      dot: "bg-teal-500",
+      friendlyLabel: eventType?.replace(/_/g, " ") || "Transaction",
+    };
+  }
+  if (lower.includes("file") || lower.includes("document") || lower.includes("access")) {
+    return {
+      icon: FileText,
+      badge: "bg-amber-50 text-amber-600 ring-amber-100",
+      dot: "bg-amber-500",
+      friendlyLabel: eventType?.replace(/_/g, " ") || "File activity",
+    };
+  }
+  return {
+    icon: Activity,
+    badge: "bg-slate-100 text-slate-600 ring-slate-200",
+    dot: "bg-slate-400",
+    friendlyLabel: eventType?.replace(/_/g, " ") || "Activity recorded",
+  };
+}
+
+function buildShortExplanation(ev: TimelineEventItem): string {
+  if (ev.summary) return ev.summary;
+  const parts: string[] = [];
+  if (ev.actor_identifier) parts.push(`${ev.actor_identifier}`);
+  if (ev.event_type) parts.push(`recorded "${ev.event_type.replace(/_/g, " ")}"`);
+  if (ev.target_identifier) parts.push(`involving ${ev.target_identifier}`);
+  return parts.length > 0
+    ? parts.join(" ")
+    : `Recorded in ${ev.source_filename} (Row #${ev.record_index}).`;
 }
 
 export function TimelinePanel({ caseId }: TimelinePanelProps) {
@@ -26,12 +129,17 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
     page: 1,
     page_size: 25,
     timestamp_status: "valid",
+    activity_category: "all",
     duplicate_only: false,
   });
   const [data, setData] = useState<TimelineResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [inspectingEventId, setInspectingEventId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [inspectingEventId, setInspectingEventId] = useState<string | null>(
+    null
+  );
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
 
   const loadTimeline = useCallback(async () => {
     setLoading(true);
@@ -55,10 +163,10 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card
-        title="Unified Chronological Investigation Timeline"
-        subtitle="Successfully normalized events ordered in UTC across all imported case evidence files"
+        title="Your Chronological Timeline"
+        subtitle="All valid events arranged in exact time order (UTC) across your uploaded files"
         headerAction={
           <button
             type="button"
@@ -69,33 +177,56 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
                 page: 1,
               }))
             }
-            className="inline-flex items-center gap-1.5 rounded-md border border-forensic-200 bg-white px-3 py-1.5 text-xs font-medium text-navy-900 hover:bg-forensic-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
-            <ArrowUpDown className="h-3.5 w-3.5" />
-            <span>{query.order === "asc" ? "Oldest First (ASC)" : "Newest First (DESC)"}</span>
+            <ArrowUpDown className="h-3.5 w-3.5 text-indigo-600" />
+            <span>
+              {query.order === "asc" ? "Oldest First" : "Newest First"}
+            </span>
           </button>
         }
       >
-        {/* Filter Bar */}
-        <div className="mb-4 space-y-3 rounded-md border border-forensic-200 bg-forensic-50/70 p-3.5">
-          <div className="flex flex-wrap items-center gap-2.5">
+        {/* Friendly Activity Filter Pills & Search */}
+        <div className="mb-6 space-y-4 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4">
+          <div className="flex flex-wrap gap-2">
+            {ACTIVITY_CATEGORIES.map((cat) => {
+              const active = (query.activity_category ?? "all") === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => updateFilter({ activity_category: cat.id })}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "border border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:text-indigo-700"
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-[220px] flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
                 type="text"
                 value={query.search ?? ""}
                 onChange={(e) => updateFilter({ search: e.target.value })}
-                placeholder="Search event type, user, IP, device, transaction, summary…"
-                className="w-full rounded-md border border-forensic-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
+                placeholder="Search by user, IP address, device, or description…"
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
               />
             </div>
 
             <select
               value={query.evidence_file_id ?? ""}
               onChange={(e) => updateFilter({ evidence_file_id: e.target.value })}
-              className="rounded-md border border-forensic-200 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+              aria-label="Filter by source file"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
             >
-              <option value="">All Evidence Sources</option>
+              <option value="">All uploaded files</option>
               {(data?.available_filters.evidence_files ?? []).map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.original_filename}
@@ -103,132 +234,79 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
               ))}
             </select>
 
-            <select
-              value={query.event_type ?? ""}
-              onChange={(e) => updateFilter({ event_type: e.target.value })}
-              className="rounded-md border border-forensic-200 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+            <button
+              type="button"
+              onClick={() => setShowMoreFilters((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
             >
-              <option value="">All Event Types</option>
-              {(data?.available_filters.event_types ?? []).map((et) => (
-                <option key={et} value={et}>
-                  {et}
-                </option>
-              ))}
-            </select>
-
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-forensic-200 bg-white px-2.5 py-1.5 text-xs text-slate-700">
-              <input
-                type="checkbox"
-                checked={Boolean(query.duplicate_only)}
-                onChange={(e) => updateFilter({ duplicate_only: e.target.checked })}
-                className="rounded border-slate-300"
-              />
-              <span>Duplicates only</span>
-            </label>
+              <span>Date &amp; Detail Filters</span>
+              {showMoreFilters ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-4">
-            <input
-              type="text"
-              value={query.user ?? ""}
-              onChange={(e) => updateFilter({ user: e.target.value })}
-              placeholder="Filter User / Account"
-              className="rounded-md border border-forensic-200 bg-white px-2.5 py-1.5 text-xs"
-            />
-            <input
-              type="text"
-              value={query.ip ?? ""}
-              onChange={(e) => updateFilter({ ip: e.target.value })}
-              placeholder="Filter IP Address"
-              className="rounded-md border border-forensic-200 bg-white px-2.5 py-1.5 text-xs"
-            />
-            <input
-              type="text"
-              value={query.device ?? ""}
-              onChange={(e) => updateFilter({ device: e.target.value })}
-              placeholder="Filter Device"
-              className="rounded-md border border-forensic-200 bg-white px-2.5 py-1.5 text-xs"
-            />
-            <input
-              type="text"
-              value={query.transaction ?? ""}
-              onChange={(e) => updateFilter({ transaction: e.target.value })}
-              placeholder="Filter Transaction ID"
-              className="rounded-md border border-forensic-200 bg-white px-2.5 py-1.5 text-xs"
-            />
-          </div>
+          {showMoreFilters && (
+            <div className="grid gap-3 border-t border-slate-200/80 pt-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">
+                  From Date (UTC)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={query.start_utc ? query.start_utc.slice(0, 16) : ""}
+                  onChange={(e) =>
+                    updateFilter({
+                      start_utc: e.target.value
+                        ? `${e.target.value}:00Z`
+                        : undefined,
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                />
+              </div>
 
-          <div className="grid gap-2 sm:grid-cols-4">
-            <div>
-              <label className="mb-1 block text-[10px] font-medium uppercase text-slate-500">
-                Start UTC (inclusive)
-              </label>
-              <input
-                type="datetime-local"
-                value={query.start_utc ? query.start_utc.slice(0, 16) : ""}
-                onChange={(e) =>
-                  updateFilter({
-                    start_utc: e.target.value ? `${e.target.value}:00Z` : undefined,
-                  })
-                }
-                className="w-full rounded-md border border-forensic-200 bg-white px-2.5 py-1.5 text-xs"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-medium uppercase text-slate-500">
-                End UTC (inclusive)
-              </label>
-              <input
-                type="datetime-local"
-                value={query.end_utc ? query.end_utc.slice(0, 16) : ""}
-                onChange={(e) =>
-                  updateFilter({
-                    end_utc: e.target.value ? `${e.target.value}:59Z` : undefined,
-                  })
-                }
-                className="w-full rounded-md border border-forensic-200 bg-white px-2.5 py-1.5 text-xs"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-medium uppercase text-slate-500">
-                Timestamp Status
-              </label>
-              <select
-                value={query.timestamp_status ?? "valid"}
-                onChange={(e) => updateFilter({ timestamp_status: e.target.value })}
-                className="w-full rounded-md border border-forensic-200 bg-white px-2.5 py-1.5 text-xs text-slate-800"
-              >
-                <option value="valid">Valid Normalized Only</option>
-                <option value="all">All Statuses</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-medium uppercase text-slate-500">
-                Page Size
-              </label>
-              <select
-                value={query.page_size ?? 25}
-                onChange={(e) =>
-                  updateFilter({ page_size: Number(e.target.value) || 25 })
-                }
-                className="w-full rounded-md border border-forensic-200 bg-white px-2.5 py-1.5 text-xs text-slate-800"
-              >
-                <option value={10}>10 per page</option>
-                <option value={25}>25 per page</option>
-                <option value={50}>50 per page</option>
-                <option value={100}>100 per page</option>
-              </select>
-            </div>
-          </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">
+                  To Date (UTC)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={query.end_utc ? query.end_utc.slice(0, 16) : ""}
+                  onChange={(e) =>
+                    updateFilter({
+                      end_utc: e.target.value
+                        ? `${e.target.value}:59Z`
+                        : undefined,
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                />
+              </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-            <div className="flex items-center gap-1.5">
-              <Filter className="h-3 w-3" />
-              <span>
-                Showing {data?.items.length ?? 0} of {data?.total ?? 0} normalized timeline
-                event(s). Quarantined records appear in the Invalid Records tab.
-              </span>
+              <div className="flex flex-col justify-end gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(query.duplicate_only)}
+                    onChange={(e) =>
+                      updateFilter({ duplicate_only: e.target.checked })
+                    }
+                    className="rounded border-slate-300 text-indigo-600"
+                  />
+                  <span>Show repeated activity only</span>
+                </label>
+              </div>
             </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span>
+              Showing <strong>{data?.items.length ?? 0}</strong> of{" "}
+              <strong>{data?.total ?? 0}</strong> organized timeline event(s)
+            </span>
             <button
               type="button"
               onClick={() =>
@@ -237,112 +315,181 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
                   page: 1,
                   page_size: 25,
                   timestamp_status: "valid",
+                  activity_category: "all",
                   duplicate_only: false,
                 })
               }
-              className="font-medium text-blue-700 hover:underline"
+              className="font-semibold text-indigo-600 hover:underline"
             >
-              Reset Filters
+              Reset all filters
             </button>
           </div>
         </div>
 
         {loading && (
-          <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-600">
-            <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-            <span>Loading unified chronological timeline…</span>
+          <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-600">
+            <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
+            <span>Building your timeline…</span>
           </div>
         )}
 
         {error && (
-          <div className="rounded-md border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+          <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
             {error}
           </div>
         )}
 
         {!loading && data && data.items.length === 0 && (
           <EmptyState
-            icon={<Clock className="h-5 w-5" />}
-            title="No normalized timeline events match"
-            description="Import mapped evidence files from the Evidence Intake tab or clear active filters to inspect chronological events."
+            icon={<Clock className="h-6 w-6" />}
+            title="No timeline events match yet"
+            description="Upload and import your files in Uploaded Files, or clear your current filters to see all events."
           />
         )}
 
+        {/* Visual Chronological Event Cards */}
         {!loading && data && data.items.length > 0 && (
           <>
-            <div className="overflow-x-auto rounded-md border border-forensic-200">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-forensic-200 bg-forensic-50 text-[11px] uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2.5 font-semibold">Timestamp (UTC)</th>
-                    <th className="px-3 py-2.5 font-semibold">Source</th>
-                    <th className="px-3 py-2.5 font-semibold">Event Type</th>
-                    <th className="px-3 py-2.5 font-semibold">Identifiers</th>
-                    <th className="px-3 py-2.5 font-semibold">Flags</th>
-                    <th className="px-3 py-2.5 text-right font-semibold">Traceability</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-forensic-100">
-                  {data.items.map((ev) => (
-                    <tr key={ev.id} className="bg-white hover:bg-forensic-50/50">
-                      <td className="px-3 py-2.5 align-top">
-                        <div className="font-mono text-[11px] font-semibold text-navy-950">
-                          {formatUtcTimestamp(ev.normalized_timestamp_utc)}
-                        </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-slate-500">
-                          Raw: {ev.raw_timestamp ?? "—"}
-                        </div>
-                      </td>
-                      <td className="px-3 py-2.5 align-top">
-                        <div className="font-medium text-slate-800">{ev.source_filename}</div>
-                        <div className="font-mono text-[10px] text-slate-500">
-                          Record #{ev.record_index}
-                        </div>
-                      </td>
-                      <td className="px-3 py-2.5 align-top">
-                        <span className="font-medium text-navy-900">
-                          {ev.event_type ?? "—"}
-                        </span>
-                        {ev.summary && (
-                          <p className="mt-0.5 line-clamp-1 max-w-xs text-[11px] text-slate-500">
-                            {ev.summary}
+            <div className="relative space-y-4 before:absolute before:bottom-4 before:left-5 before:top-4 before:w-0.5 before:bg-slate-200 sm:before:left-6">
+              {data.items.map((ev) => {
+                const meta = getActivityMeta(ev.event_type);
+                const Icon = meta.icon;
+                const isExpanded = expandedId === ev.id;
+
+                return (
+                  <div key={ev.id} className="relative pl-12 sm:pl-14">
+                    {/* Timeline Node */}
+                    <div
+                      className={`absolute left-2.5 top-4 flex h-6 w-6 items-center justify-center rounded-full ring-4 ring-white sm:left-3.5 ${meta.badge}`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs transition hover:border-indigo-200 hover:shadow-md sm:p-5">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-bold text-indigo-700">
+                              {formatUtcTimestamp(ev.normalized_timestamp_utc)}
+                            </span>
+                            {ev.duplicate_group_id && (
+                              <StatusPill
+                                label="Repeated activity"
+                                tone="warning"
+                              />
+                            )}
+                          </div>
+                          <h3 className="mt-1 text-base font-bold capitalize text-slate-900">
+                            {meta.friendlyLabel}
+                          </h3>
+                          <p className="mt-1 text-sm text-slate-600">
+                            {buildShortExplanation(ev)}
                           </p>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedId(isExpanded ? null : ev.id)
+                            }
+                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <span>{isExpanded ? "Less" : "Details"}</span>
+                            {isExpanded ? (
+                              <ChevronUp className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setInspectingEventId(ev.id)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Original Record</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Key Detail Chips */}
+                      <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs">
+                        {ev.actor_identifier && (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 font-medium text-blue-800">
+                            <User className="h-3 w-3" />
+                            <span>{ev.actor_identifier}</span>
+                          </span>
                         )}
-                      </td>
-                      <td className="px-3 py-2.5 align-top font-mono text-[11px] text-slate-700">
-                        {ev.actor_identifier && <div>user: {ev.actor_identifier}</div>}
-                        {ev.source_ip && <div>ip: {ev.source_ip}</div>}
-                        {ev.device_identifier && <div>dev: {ev.device_identifier}</div>}
-                        {ev.transaction_id && <div>txn: {ev.transaction_id}</div>}
-                        {!ev.actor_identifier &&
-                          !ev.source_ip &&
-                          !ev.device_identifier &&
-                          !ev.transaction_id && <span className="text-slate-400">—</span>}
-                      </td>
-                      <td className="px-3 py-2.5 align-top">
-                        {ev.duplicate_group_id ? (
-                          <StatusPill label={ev.duplicate_group_id} tone="warning" />
-                        ) : (
-                          <StatusPill label="Normalized" tone="success" />
+                        {ev.source_ip && (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 font-mono font-medium text-indigo-800">
+                            <Globe className="h-3 w-3" />
+                            <span>{ev.source_ip}</span>
+                          </span>
                         )}
-                      </td>
-                      <td className="px-3 py-2.5 text-right align-top">
-                        <button
-                          type="button"
-                          onClick={() => setInspectingEventId(ev.id)}
-                          className="inline-flex items-center gap-1 rounded-md border border-forensic-200 bg-white px-2.5 py-1 text-[11px] font-medium text-navy-900 hover:bg-forensic-50"
-                        >
-                          <Eye className="h-3 w-3" />
-                          <span>Inspect Source</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                        {ev.device_identifier && (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 font-medium text-teal-800">
+                            <Laptop className="h-3 w-3" />
+                            <span>{ev.device_identifier}</span>
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-slate-600">
+                          <FileText className="h-3 w-3" />
+                          <span>
+                            {ev.source_filename} (Row #{ev.record_index})
+                          </span>
+                        </span>
+                      </div>
+
+                      {/* Expandable Details */}
+                      {isExpanded && (
+                        <div className="mt-4 grid gap-3 rounded-xl border border-slate-100 bg-slate-50/80 p-3.5 text-xs sm:grid-cols-2">
+                          <div>
+                            <span className="text-slate-500">
+                              Original timestamp in file:
+                            </span>{" "}
+                            <span className="font-mono font-semibold text-slate-800">
+                              {ev.raw_timestamp ?? "—"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500">
+                              Aligned timeline time (UTC):
+                            </span>{" "}
+                            <span className="font-mono font-semibold text-teal-700">
+                              {formatUtcTimestamp(ev.normalized_timestamp_utc)}
+                            </span>
+                          </div>
+                          {ev.target_identifier && (
+                            <div>
+                              <span className="text-slate-500">
+                                Destination / File:
+                              </span>{" "}
+                              <span className="font-semibold text-slate-800">
+                                {ev.target_identifier}
+                              </span>
+                            </div>
+                          )}
+                          {ev.transaction_id && (
+                            <div>
+                              <span className="text-slate-500">
+                                Transaction reference:
+                              </span>{" "}
+                              <span className="font-mono font-semibold text-slate-800">
+                                {ev.transaction_id}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
-            <div className="mt-4 flex items-center justify-between text-xs text-slate-600">
+            <div className="mt-6 flex items-center justify-between text-xs text-slate-600">
               <span>
                 Page {data.page} of {data.total_pages}
               </span>
@@ -351,9 +498,12 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
                   type="button"
                   disabled={data.page <= 1}
                   onClick={() =>
-                    setQuery((prev) => ({ ...prev, page: (prev.page ?? 1) - 1 }))
+                    setQuery((prev) => ({
+                      ...prev,
+                      page: (prev.page ?? 1) - 1,
+                    }))
                   }
-                  className="rounded-md border border-forensic-200 bg-white px-3 py-1.5 font-medium hover:bg-forensic-50 disabled:opacity-50"
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 font-semibold hover:bg-slate-50 disabled:opacity-50"
                 >
                   Previous
                 </button>
@@ -361,9 +511,12 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
                   type="button"
                   disabled={data.page >= data.total_pages}
                   onClick={() =>
-                    setQuery((prev) => ({ ...prev, page: (prev.page ?? 1) + 1 }))
+                    setQuery((prev) => ({
+                      ...prev,
+                      page: (prev.page ?? 1) + 1,
+                    }))
                   }
-                  className="rounded-md border border-forensic-200 bg-white px-3 py-1.5 font-medium hover:bg-forensic-50 disabled:opacity-50"
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 font-semibold hover:bg-slate-50 disabled:opacity-50"
                 >
                   Next
                 </button>

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export type StatusTone = "neutral" | "info" | "success" | "warning" | "danger";
+export type StatusTone = "neutral" | "info" | "violet" | "success" | "warning" | "danger";
 
 interface StatusPillProps {
   label: string;
@@ -9,11 +9,12 @@ interface StatusPillProps {
 }
 
 const TONE_CLASSES: Record<StatusTone, string> = {
-  neutral: "border-slate-200 bg-slate-50 text-slate-700",
-  info: "border-blue-200 bg-blue-50 text-blue-800",
-  success: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  warning: "border-amber-200 bg-amber-50 text-amber-800",
-  danger: "border-rose-200 bg-rose-50 text-rose-800",
+  neutral: "bg-slate-100 text-slate-700 border-slate-200/70",
+  info: "bg-sky-50 text-sky-700 border-sky-200/80",
+  violet: "bg-indigo-50 text-indigo-700 border-indigo-200/80",
+  success: "bg-teal-50 text-teal-700 border-teal-200/80",
+  warning: "bg-amber-50 text-amber-800 border-amber-200/80",
+  danger: "bg-rose-50 text-rose-700 border-rose-200/80",
 };
 
 export function StatusPill({
@@ -23,7 +24,7 @@ export function StatusPill({
 }: StatusPillProps) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${TONE_CLASSES[tone]}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${TONE_CLASSES[tone]}`}
     >
       {icon}
       <span>{label}</span>

@@ -220,10 +220,16 @@ backend/
 - [x] Explainable findings generation and investigator review workflow (`PATCH /api/v1/findings/{finding_id}`) preserving review statuses and notes idempotently across re-runs.
 - [x] Integrated Case Workspace tabs for Evidence, Timeline, Invalid Records, Correlations & Findings, and Audit Log.
 
-### Phase 6 (Current Milestone — Completed)
+### Phase 6 (Completed)
 - [x] ReportLab PDF investigation report generation (`POST /api/v1/cases/{case_id}/reports/pdf`) grounded strictly in real database queries across Sections A–K (Cover, Overview, Evidence Inventory, Methodology, Unified Timeline with truncation disclosure, Correlations, Duplicate Events, Findings & Review, Data Quality & Limitations, Sanitized Audit History, and Disclaimer).
 - [x] `report_pdf_generated` audit trail recording without leaking secrets or internal storage paths.
 - [x] Frontend `Export PDF Report` action in `CaseWorkspacePage` with browser file download and status feedback.
+
+### Phase 7 — Beginner-Friendly UI/UX Transformation (Completed)
+- [x] Plain-English product identity ("Understand your digital evidence. One clear story at a time.") across a light SaaS palette (white/slate surfaces with blue, violet, teal, and coral accents).
+- [x] Redesigned `LandingPage`, `DashboardPage`, `CasesPage`, `HowItWorksPage`, `AppLayout`, and `CaseFormModal` with beginner onboarding, SVG workflow illustration, and functional `Explore Demo` workflow (`demoService.ts`) backed by real case creation & evidence upload APIs.
+- [x] Redesigned `CaseWorkspacePage` with 7 clear tabs (`Overview` with 5-step live progress tracker + Next Recommended Action, `Uploaded Files` with drag-and-drop intake + expandable SHA-256 fingerprint, `Timeline`, `Connections & Insights`, `Records Needing Attention`, `Activity History`, and `Reports`).
+- [x] Redesigned `EvidencePipelinePanel`, `TimelinePanel` (visual chronological event cards + friendly activity filters + `activity_category` backend filter), `InvalidRecordsPanel`, `CorrelationFindingsPanel` (3 plain-English categories + review/notes workflow), and `RawEventInspectorModal`, plus optional backend sample value previews (`FieldMappingResponse.sample_values`), case summary metrics (`CaseResponse`), and plain-English ReportLab PDF headers.
 
 ---
 

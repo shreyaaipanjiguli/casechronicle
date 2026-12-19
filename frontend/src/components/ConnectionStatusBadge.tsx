@@ -12,10 +12,10 @@ const STATE_CONFIG: Record<
   ConnectionState,
   { label: string; tone: StatusTone }
 > = {
-  loading: { label: "Checking API…", tone: "info" },
-  connected: { label: "API Connected", tone: "success" },
-  degraded: { label: "API Degraded", tone: "warning" },
-  error: { label: "API Unreachable", tone: "danger" },
+  loading: { label: "Connecting…", tone: "info" },
+  connected: { label: "Workspace Ready", tone: "success" },
+  degraded: { label: "Limited Service", tone: "warning" },
+  error: { label: "Server Offline", tone: "danger" },
 };
 
 export function ConnectionStatusBadge({
@@ -44,11 +44,11 @@ export function ConnectionStatusBadge({
           type="button"
           onClick={onRefresh}
           disabled={state === "loading"}
-          title="Re-check backend health"
-          className="inline-flex items-center gap-1 rounded-md border border-forensic-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-forensic-50 disabled:cursor-not-allowed disabled:opacity-50"
+          title="Check workspace connection"
+          className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <RefreshCw className={`h-3 w-3 ${state === "loading" ? "animate-spin" : ""}`} />
-          <span>Verify</span>
+          <span className="hidden sm:inline">Refresh</span>
         </button>
       )}
     </div>

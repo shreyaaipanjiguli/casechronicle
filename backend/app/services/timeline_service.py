@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import HTTPException, status
-from sqlalchemy import asc, desc, func, or_, select
+from sqlalchemy import and_, asc, desc, func, not_, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.entity import Entity, EventEntity
@@ -83,6 +83,7 @@ def get_case_timeline(
     search: str | None = None,
     evidence_file_id: uuid.UUID | None = None,
     event_type: str | None = None,
+    activity_category: str | None = None,
     user: str | None = None,
     ip: str | None = None,
     device: str | None = None,
@@ -107,6 +108,27 @@ def get_case_timeline(
         conditions.append(Event.evidence_file_id == evidence_file_id)
     if event_type:
         conditions.append(Event.event_type == event_type.strip())
+    if activity_category and activity_category != "all":
+        cat_keywords: dict[str, tuple[str, ...]] = {
+            "login": ("login", "logout", "signin", "sign_in", "auth", "session"),
+            "network": ("network", "http", "dns", "firewall", "ip", "connection", "socket", "token"),
+            "file": ("file", "document", "access", "read", "write", "upload", "delete"),
+            "download": ("download", "export"),
+            "transaction": ("transaction", "payment", "wire", "transfer", "txn", "ledger"),
+        }
+        cat = activity_category.strip().lower()
+        if cat in cat_keywords:
+            conditions.append(
+                or_(*[Event.event_type.ilike(f"%{kw}%") for kw in cat_keywords[cat]])
+            )
+        elif cat == "other":
+            all_known = [kw for kws in cat_keywords.values() for kw in kws]
+            conditions.append(
+                or_(
+                    Event.event_type.is_(None),
+                    and_(*[not_(Event.event_type.ilike(f"%{kw}%")) for kw in all_known]),
+                )
+            )
     if user:
         conditions.append(Event.actor_identifier.ilike(f"%{user.strip()}%"))
     if ip:

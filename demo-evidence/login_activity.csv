@@ -1,0 +1,11 @@
+﻿event_id,timestamp,event_type,user_id,ip_address,device_id,transaction_id,summary
+EVT001,2026-12-18T09:00:00+05:30,login,user_101,192.0.2.10,device_A,,Successful login from office network
+EVT002,2026-12-18T09:15:00+05:30,file_access,user_101,192.0.2.10,device_A,,Accessed confidential document
+EVT003,2026-12-18T09:30:00+05:30,login,user_202,198.51.100.20,device_B,,Successful login from external network
+EVT004,2026-12-18T09:45:00+05:30,download,user_101,192.0.2.10,device_A,,Downloaded project archive
+EVT005,2026-12-18T10:00:00+05:30,transaction,user_202,198.51.100.20,device_B,TXN5001,Transaction initiated
+EVT006,2026-12-18T10:15:00+05:30,login,user_303,203.0.113.5,device_C,,Login from another network
+EVT007,2026-12-18T10:30:00+05:30,file_access,user_101,192.0.2.10,device_A,,Accessed another project document
+EVT008,2026-12-18T10:45:00+05:30,transaction,user_202,198.51.100.20,device_B,TXN5002,Second transaction initiated
+EVT009,2026-12-18T11:00:00+05:30,logout,user_101,192.0.2.10,device_A,,User session ended
+EVT010,2026-12-18T11:15:00+05:30,login,user_303,203.0.113.5,device_C,,Second login from same device

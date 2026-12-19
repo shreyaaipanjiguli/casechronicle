@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Archive,
-  Briefcase,
-  FolderOpen,
+  ArrowRight,
+  FolderKanban,
+  FolderPlus,
   Loader2,
   Pencil,
-  Plus,
   RefreshCw,
+  Search,
 } from "lucide-react";
 import { Card } from "../components/Card";
 import { CaseFormModal } from "../components/CaseFormModal";
@@ -27,27 +28,27 @@ import type {
 } from "../types/case";
 import { formatUtcTimestamp } from "../utils/formatters";
 
-const STATUS_TONE_MAP: Record<string, StatusTone> = {
-  open: "info",
-  in_review: "warning",
-  closed: "success",
-  archived: "neutral",
+const STATUS_DISPLAY: Record<string, { label: string; tone: StatusTone }> = {
+  open: { label: "Active", tone: "info" },
+  in_review: { label: "In Review", tone: "violet" },
+  closed: { label: "Completed", tone: "success" },
+  archived: { label: "Archived", tone: "neutral" },
 };
 
 export function CasesPage() {
+  const navigate = useNavigate();
   const [cases, setCases] = useState<InvestigationCase[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [includeArchived, setIncludeArchived] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Modal states
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<"create" | "edit">("create");
   const [editingCase, setEditingCase] = useState<InvestigationCase | null>(null);
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Archive confirmation modal
   const [archivingCase, setArchivingCase] = useState<InvestigationCase | null>(null);
   const [archiveSubmitting, setArchiveSubmitting] = useState(false);
   const [archiveFeedback, setArchiveFeedback] = useState<string | null>(null);
@@ -83,13 +84,15 @@ export function CasesPage() {
     setFormOpen(true);
   }
 
-  async function handleCreate(payload: CaseCreatePayload) {
+  async function handleCreate(
+    payload: CaseCreatePayload
+  ): Promise<InvestigationCase | void> {
     setFormSubmitting(true);
     setFormError(null);
     try {
-      await createCase(payload);
-      setFormOpen(false);
+      const created = await createCase(payload);
       await loadCases();
+      return created;
     } catch (err) {
       setFormError(extractApiError(err).message);
     } finally {
@@ -116,9 +119,11 @@ export function CasesPage() {
     setArchiveSubmitting(true);
     setError(null);
     try {
-      const result = await archiveCase(archivingCase.id);
+      await archiveCase(archivingCase.id);
+      setArchiveFeedback(
+        `"${archivingCase.title}" has been archived. Your original files and history remain safely preserved.`
+      );
       setArchivingCase(null);
-      setArchiveFeedback(`${result.message} (${result.policy})`);
       await loadCases();
     } catch (err) {
       setError(extractApiError(err).message);
@@ -127,58 +132,80 @@ export function CasesPage() {
     }
   }
 
+  const filteredCases = cases.filter((item) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      item.title.toLowerCase().includes(q) ||
+      item.case_number.toLowerCase().includes(q) ||
+      (item.description ?? "").toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-navy-950">
-            Investigation Cases
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+            My Investigations
           </h1>
-          <p className="mt-1 text-xs text-slate-600">
-            Create, manage, and inspect forensic case workspaces backed by real
-            database records.
+          <p className="mt-1 text-sm text-slate-600">
+            Open an existing investigation or start a new one to organize your
+            files.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-forensic-200 bg-white px-3 py-2 text-xs text-slate-700">
-            <input
-              type="checkbox"
-              checked={includeArchived}
-              onChange={(e) => setIncludeArchived(e.target.checked)}
-              className="rounded border-slate-300 text-navy-900 focus:ring-blue-500"
-            />
-            <span>Show archived</span>
-          </label>
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:from-blue-700 hover:to-indigo-700"
+        >
+          <FolderPlus className="h-4 w-4" />
+          <span>Start an Investigation</span>
+        </button>
+      </div>
 
-          <button
-            type="button"
-            onClick={() => void loadCases()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-md border border-forensic-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-forensic-50 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 rounded-md bg-navy-900 px-3.5 py-2 text-xs font-medium text-white shadow-sm hover:bg-navy-800"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>New Case</span>
-          </button>
+      {/* Filter Toolbar */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-[220px] flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search investigations by name or description…"
+            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+          />
         </div>
+
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            checked={includeArchived}
+            onChange={(e) => setIncludeArchived(e.target.checked)}
+            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+          />
+          <span>Show archived</span>
+        </label>
+
+        <button
+          type="button"
+          onClick={() => void loadCases()}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          <span>Refresh</span>
+        </button>
       </div>
 
       {archiveFeedback && (
-        <div className="flex items-center justify-between rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900">
+        <div className="flex items-center justify-between rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
           <span>{archiveFeedback}</span>
           <button
             type="button"
             onClick={() => setArchiveFeedback(null)}
-            className="ml-4 font-medium underline"
+            className="ml-4 text-xs font-semibold underline"
           >
             Dismiss
           </button>
@@ -186,124 +213,149 @@ export function CasesPage() {
       )}
 
       {error && (
-        <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {error}
         </div>
       )}
 
-      <Card
-        title="Case Directory"
-        subtitle="Live investigation cases with database-derived evidence counts"
-      >
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-xs text-slate-600">
-            <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-            <span>Loading investigation cases…</span>
+      {loading ? (
+        <Card>
+          <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-600">
+            <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
+            <span>Loading your investigations…</span>
           </div>
-        ) : cases.length === 0 ? (
+        </Card>
+      ) : filteredCases.length === 0 ? (
+        <Card>
           <EmptyState
-            icon={<Briefcase className="h-5 w-5" />}
-            title="No investigation cases found"
+            icon={<FolderKanban className="h-6 w-6" />}
+            title={
+              searchQuery
+                ? "No investigations match your search"
+                : "No investigations created yet"
+            }
             description={
-              includeArchived
-                ? "There are currently no active or archived cases in the database. Create your first case to begin evidence ingestion."
-                : "No active investigation cases exist yet. Create a case to upload CSV or JSON digital records."
+              searchQuery
+                ? "Try clearing your search or enabling 'Show archived'."
+                : "Start an investigation to upload CSV or JSON activity files and see everything in one clear timeline."
             }
             action={
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="inline-flex items-center gap-1.5 rounded-md bg-navy-900 px-4 py-2 text-xs font-medium text-white hover:bg-navy-800"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Create First Case</span>
-              </button>
+              !searchQuery ? (
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:from-blue-700 hover:to-indigo-700"
+                >
+                  <FolderPlus className="h-4 w-4" />
+                  <span>Start an Investigation</span>
+                </button>
+              ) : undefined
             }
           />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-forensic-200 text-[11px] uppercase tracking-wider text-slate-500">
-                  <th className="py-2.5 pr-4 font-semibold">Reference</th>
-                  <th className="py-2.5 pr-4 font-semibold">Title</th>
-                  <th className="py-2.5 pr-4 font-semibold">Status</th>
-                  <th className="py-2.5 pr-4 font-semibold">Evidence</th>
-                  <th className="py-2.5 pr-4 font-semibold">Timezone</th>
-                  <th className="py-2.5 pr-4 font-semibold">Updated</th>
-                  <th className="py-2.5 text-right font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-forensic-100">
-                {cases.map((item) => (
-                  <tr key={item.id} className="hover:bg-forensic-50/50">
-                    <td className="py-3 pr-4 font-mono text-[11px] font-semibold text-navy-900">
-                      {item.case_number}
-                    </td>
-                    <td className="py-3 pr-4">
+        </Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {filteredCases.map((item) => {
+            const statusInfo = STATUS_DISPLAY[item.status] ?? {
+              label: item.status,
+              tone: "neutral" as StatusTone,
+            };
+            return (
+              <div
+                key={item.id}
+                className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs transition hover:border-indigo-200 hover:shadow-md"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="font-mono text-xs font-medium text-slate-400">
+                        {item.case_number}
+                      </span>
                       <Link
                         to={`/cases/${item.id}`}
-                        className="font-medium text-navy-950 hover:text-blue-700 hover:underline"
+                        className="mt-0.5 block text-lg font-bold text-slate-900 hover:text-indigo-700"
                       >
                         {item.title}
                       </Link>
-                      {item.description && (
-                        <p className="mt-0.5 line-clamp-1 max-w-sm text-[11px] text-slate-500">
-                          {item.description}
-                        </p>
-                      )}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <StatusPill
-                        label={item.status.replace("_", " ")}
-                        tone={STATUS_TONE_MAP[item.status] ?? "neutral"}
-                      />
-                    </td>
-                    <td className="py-3 pr-4 font-mono text-[11px] text-slate-700">
-                      {item.evidence_count} file(s)
-                    </td>
-                    <td className="py-3 pr-4 font-mono text-[11px] text-slate-600">
-                      {item.default_timezone}
-                    </td>
-                    <td className="py-3 pr-4 font-mono text-[11px] text-slate-500">
-                      {formatUtcTimestamp(item.updated_at)}
-                    </td>
-                    <td className="py-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <Link
-                          to={`/cases/${item.id}`}
-                          className="inline-flex items-center gap-1 rounded-md border border-forensic-200 bg-white px-2.5 py-1 text-[11px] font-medium text-navy-900 hover:bg-forensic-50"
-                        >
-                          <FolderOpen className="h-3 w-3" />
-                          <span>Open</span>
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(item)}
-                          className="inline-flex items-center gap-1 rounded-md border border-forensic-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-forensic-50"
-                        >
-                          <Pencil className="h-3 w-3" />
-                          <span>Edit</span>
-                        </button>
-                        {item.status !== "archived" && (
-                          <button
-                            type="button"
-                            onClick={() => setArchivingCase(item)}
-                            className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-100"
-                          >
-                            <Archive className="h-3 w-3" />
-                            <span>Archive</span>
-                          </button>
-                        )}
+                    </div>
+                    <StatusPill
+                      label={statusInfo.label}
+                      tone={statusInfo.tone}
+                    />
+                  </div>
+
+                  {item.description ? (
+                    <p className="mt-2 line-clamp-2 text-sm text-slate-600">
+                      {item.description}
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-sm italic text-slate-400">
+                      No description added
+                    </p>
+                  )}
+
+                  <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-center text-xs">
+                    <div>
+                      <div className="font-bold text-slate-900">
+                        {item.evidence_count}
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+                      <div className="text-slate-500">Files</div>
+                    </div>
+                    <div>
+                      <div className="font-bold text-teal-700">
+                        {item.valid_events_count}
+                      </div>
+                      <div className="text-slate-500">Events</div>
+                    </div>
+                    <div>
+                      <div className="font-bold text-amber-700">
+                        {item.invalid_records_count}
+                      </div>
+                      <div className="text-slate-500">Attention</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+                  <span className="text-xs text-slate-400">
+                    Updated {formatUtcTimestamp(item.updated_at)}
+                  </span>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(item)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Edit</span>
+                    </button>
+
+                    {item.status !== "archived" && (
+                      <button
+                        type="button"
+                        onClick={() => setArchivingCase(item)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                        <span>Archive</span>
+                      </button>
+                    )}
+
+                    <Link
+                      to={`/cases/${item.id}`}
+                      className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                    >
+                      <span>Open</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <CaseFormModal
         open={formOpen}
@@ -314,27 +366,29 @@ export function CasesPage() {
         onClose={() => setFormOpen(false)}
         onSubmitCreate={handleCreate}
         onSubmitEdit={handleEdit}
+        onOpenCreatedInvestigation={(caseId) => {
+          setFormOpen(false);
+          navigate(`/cases/${caseId}?tab=files`);
+        }}
       />
 
-      {/* Non-destructive Archive Confirmation Modal */}
       {archivingCase && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/50 p-4 backdrop-blur-[1px]">
-          <div className="w-full max-w-md rounded-xl border border-forensic-200 bg-white p-5 shadow-xl">
-            <h2 className="text-sm font-semibold text-navy-950">
-              Archive Investigation Case?
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <h2 className="text-base font-bold text-slate-900">
+              Archive this investigation?
             </h2>
-            <p className="mt-2 text-xs leading-relaxed text-slate-600">
-              Archiving <strong>{archivingCase.case_number}</strong> (
-              {archivingCase.title}) hides it from the default active list under
-              CaseChronicle&apos;s non-destructive evidence policy. All uploaded
-              evidence files, SHA-256 hashes, and audit logs remain preserved.
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              Archiving <strong>{archivingCase.title}</strong> moves it out of
+              your active list. All uploaded files, timeline records, and
+              activity history remain safely stored.
             </p>
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="mt-5 flex justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setArchivingCase(null)}
                 disabled={archiveSubmitting}
-                className="rounded-md border border-forensic-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-forensic-50"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
                 Cancel
               </button>
@@ -342,10 +396,12 @@ export function CasesPage() {
                 type="button"
                 onClick={() => void handleConfirmArchive()}
                 disabled={archiveSubmitting}
-                className="inline-flex items-center gap-1.5 rounded-md bg-amber-700 px-3.5 py-2 text-xs font-medium text-white hover:bg-amber-800 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
               >
-                {archiveSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>Confirm Archive</span>
+                {archiveSubmitting && (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                )}
+                <span>Archive Investigation</span>
               </button>
             </div>
           </div>

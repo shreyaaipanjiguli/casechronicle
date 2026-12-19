@@ -8,6 +8,10 @@ export interface InvestigationCase {
   status: CaseStatus | string;
   default_timezone: string;
   evidence_count: number;
+  valid_events_count: number;
+  invalid_records_count: number;
+  findings_count: number;
+  entities_count: number;
   created_at: string;
   updated_at: string;
   archived_at: string | null;

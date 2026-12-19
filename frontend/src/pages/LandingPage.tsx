@@ -1,124 +1,247 @@
-import { Link } from "react-router-dom";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   Clock,
-  FileCheck2,
-  Fingerprint,
-  FolderSearch,
-  LockKeyhole,
-  ShieldAlert,
+  FolderPlus,
+  Layers,
+  Loader2,
+  Play,
+  Share2,
+  Sparkles,
 } from "lucide-react";
-import { Card } from "../components/Card";
-import { StatusPill } from "../components/StatusPill";
+import { CaseFormModal } from "../components/CaseFormModal";
+import { WorkflowIllustration } from "../components/WorkflowIllustration";
+import { extractApiError } from "../services/apiClient";
+import { createCase } from "../services/caseService";
+import { launchDemoInvestigation } from "../services/demoService";
+import type { CaseCreatePayload, InvestigationCase } from "../types/case";
 
-const INTEGRITY_PRINCIPLES = [
+const BENEFITS = [
   {
-    icon: LockKeyhole,
-    title: "Byte-Exact Evidence Preservation",
+    icon: Layers,
+    title: "Bring records together",
     description:
-      "Uploaded CSV and JSON files are hashed with SHA-256 over raw bytes and stored separately from derived timeline records.",
+      "Combine spreadsheets and JSON exports from logins, networks, or transactions in one workspace while keeping original files untouched.",
+    accent: "from-blue-500 to-sky-500",
+    bg: "bg-blue-50/70 border-blue-100",
   },
   {
     icon: Clock,
-    title: "Timezone-Aware Normalization",
+    title: "See what happened",
     description:
-      "Events normalize to UTC with explicit source timezone tracking while preserving every original raw timestamp string.",
+      "Align different timezones automatically into one readable chronological story and set aside any dates that need a second look.",
+    accent: "from-teal-500 to-emerald-500",
+    bg: "bg-teal-50/70 border-teal-100",
   },
   {
-    icon: ShieldAlert,
-    title: "Zero Silent Record Drops",
+    icon: Share2,
+    title: "Discover connections",
     description:
-      "Unparseable rows and malformed timestamps are quarantined and surfaced for investigator review rather than discarded.",
+      "Spot shared IP addresses, accounts, devices, or repeated activity across files—clearly explained in plain language.",
+    accent: "from-indigo-500 to-violet-500",
+    bg: "bg-indigo-50/70 border-indigo-100",
+  },
+];
+
+const WORKFLOW_STEPS = [
+  {
+    step: "1",
+    label: "UPLOAD RECORDS",
+    detail: "Add your CSV or JSON activity files safely",
+    badge: "bg-blue-600 text-white",
   },
   {
-    icon: Fingerprint,
-    title: "Deterministic Correlation Only",
-    description:
-      "Links events by exact shared identifiers and deterministic duplicate rules without probabilistic identity claims.",
+    step: "2",
+    label: "BUILD A TIMELINE",
+    detail: "Confirm columns and align timestamps",
+    badge: "bg-indigo-600 text-white",
+  },
+  {
+    step: "3",
+    label: "UNDERSTAND THE FINDINGS",
+    detail: "Review connections, insights, and export a PDF",
+    badge: "bg-teal-600 text-white",
   },
 ];
 
 export function LandingPage() {
+  const navigate = useNavigate();
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
+
+  async function handleCreateInvestigation(
+    payload: CaseCreatePayload
+  ): Promise<InvestigationCase | void> {
+    setCreating(true);
+    setCreateError(null);
+    try {
+      return await createCase(payload);
+    } catch (err) {
+      setCreateError(extractApiError(err).message);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleExploreDemo() {
+    setDemoLoading(true);
+    setDemoError(null);
+    try {
+      const caseId = await launchDemoInvestigation();
+      navigate(`/cases/${caseId}?tab=files&demo=1`);
+    } catch (err) {
+      setDemoError(extractApiError(err).message);
+    } finally {
+      setDemoLoading(false);
+    }
+  }
+
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-forensic-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusPill label="FOR02 · ForensicTech" tone="info" />
-          <StatusPill label="Evidence-Grounded Prototype" tone="neutral" />
-        </div>
+    <div className="space-y-10 pb-8">
+      {/* Colourful Hero Section */}
+      <section className="relative overflow-hidden rounded-3xl border border-indigo-100 bg-gradient-to-br from-blue-50 via-indigo-50/70 to-teal-50/80 p-7 shadow-sm sm:p-10">
+        <div className="grid items-center gap-8 lg:grid-cols-12">
+          <div className="space-y-5 lg:col-span-6">
+            <div className="inline-flex items-center gap-2 rounded-full border border-indigo-200/80 bg-white/90 px-3.5 py-1.5 text-xs font-semibold text-indigo-700 shadow-xs">
+              <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+              <span>Simple, Traceable Digital Record Explorer</span>
+            </div>
 
-        <h1 className="mt-4 max-w-3xl text-2xl font-bold tracking-tight text-navy-950 sm:text-3xl">
-          Turn scattered digital records into one clear, traceable investigation
-          timeline.
-        </h1>
+            <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+              Understand your digital evidence.{" "}
+              <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-teal-600 bg-clip-text text-transparent">
+                One clear story at a time.
+              </span>
+            </h1>
 
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-600">
-          CaseChronicle is a deterministic forensic timeline workspace designed
-          to ingest heterogeneous CSV and JSON exports, preserve raw evidence
-          integrity, surface data-quality anomalies, and produce auditable
-          investigation reports.
-        </p>
+            <p className="text-base leading-relaxed text-slate-600">
+              Upload digital activity records and bring them together into one
+              easy-to-understand timeline. Discover shared details and review
+              important findings.
+            </p>
 
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          <Link
-            to="/dashboard"
-            className="inline-flex items-center gap-2 rounded-md bg-navy-900 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-navy-800"
-          >
-            <span>Open Workspace Dashboard</span>
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-          <Link
-            to="/cases"
-            className="inline-flex items-center gap-2 rounded-md border border-forensic-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-forensic-50"
-          >
-            <FolderSearch className="h-4 w-4 text-navy-700" />
-            <span>View Cases Directory</span>
-          </Link>
+            {demoError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+                {demoError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateError(null);
+                  setCreateOpen(true);
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-md shadow-indigo-500/20 transition hover:from-blue-700 hover:to-indigo-700"
+              >
+                <FolderPlus className="h-4 w-4" />
+                <span>Start an Investigation</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleExploreDemo()}
+                disabled={demoLoading}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-xs transition hover:border-indigo-200 hover:bg-indigo-50/40 disabled:opacity-60"
+              >
+                {demoLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                ) : (
+                  <Play className="h-4 w-4 text-teal-600" />
+                )}
+                <span>
+                  {demoLoading ? "Preparing Sample Files…" : "Explore Demo"}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6">
+            <WorkflowIllustration />
+          </div>
         </div>
       </section>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {INTEGRITY_PRINCIPLES.map((item) => {
+      {/* Three Benefit Cards */}
+      <section className="grid gap-5 md:grid-cols-3">
+        {BENEFITS.map((item) => {
           const Icon = item.icon;
           return (
-            <Card key={item.title} className="h-full">
-              <div className="flex items-start gap-3.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-forensic-200 bg-forensic-50 text-navy-800">
-                  <Icon className="h-4 w-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-semibold text-navy-950">
-                    {item.title}
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    {item.description}
-                  </p>
-                </div>
+            <div
+              key={item.title}
+              className={`rounded-2xl border p-6 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md ${item.bg}`}
+            >
+              <div
+                className={`inline-flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-xs ${item.accent}`}
+              >
+                <Icon className="h-5 w-5" />
               </div>
-            </Card>
+              <h2 className="mt-4 text-base font-bold text-slate-900">
+                {item.title}
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                {item.description}
+              </p>
+            </div>
           );
         })}
-      </div>
+      </section>
 
-      <Card
-        title="Prototype Scope & Integrity Notice"
-        subtitle="Evidence-grounded workflow with zero fabricated cases or mock investigation telemetry."
-        headerAction={<FileCheck2 className="h-4 w-4 text-slate-400" />}
-      >
-        <p className="text-xs leading-relaxed text-slate-600">
-          CaseChronicle is an evidence-grounded investigation support prototype.
-          Visit the{" "}
-          <Link to="/dashboard" className="font-medium text-blue-700 hover:underline">
-            Dashboard
-          </Link>{" "}
-          to inspect live FastAPI and SQLAlchemy database health telemetry, or open{" "}
-          <Link to="/cases" className="font-medium text-blue-700 hover:underline">
-            Cases
-          </Link>{" "}
-          to create a workspace, ingest CSV/JSON evidence, inspect timelines, review
-          correlations and findings, and export PDF investigation reports.
-        </p>
-      </Card>
+      {/* Simple Visual Workflow */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs sm:p-8">
+        <div className="text-center">
+          <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+            How It Works in 3 Steps
+          </p>
+          <h2 className="mt-1 text-xl font-bold text-slate-900">
+            From scattered spreadsheets to clear answers
+          </h2>
+        </div>
+
+        <div className="mt-6 grid items-center gap-4 md:grid-cols-5">
+          {WORKFLOW_STEPS.map((step, index) => (
+            <div key={step.step} className="contents">
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/70 p-5 text-center">
+                <span
+                  className={`mx-auto inline-flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ${step.badge}`}
+                >
+                  {step.step}
+                </span>
+                <div className="mt-3 text-xs font-bold tracking-wide text-slate-900">
+                  {step.label}
+                </div>
+                <p className="mt-1 text-xs text-slate-600">{step.detail}</p>
+              </div>
+              {index < WORKFLOW_STEPS.length - 1 && (
+                <div className="hidden justify-center text-indigo-300 md:flex">
+                  <ArrowRight className="h-6 w-6" />
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <CaseFormModal
+        open={createOpen}
+        mode="create"
+        submitting={creating}
+        error={createError}
+        onClose={() => setCreateOpen(false)}
+        onSubmitCreate={handleCreateInvestigation}
+        onSubmitEdit={async () => {}}
+        onOpenCreatedInvestigation={(caseId) => {
+          setCreateOpen(false);
+          navigate(`/cases/${caseId}?tab=files`);
+        }}
+      />
     </div>
   );
 }

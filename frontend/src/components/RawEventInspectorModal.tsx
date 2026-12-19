@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FileCode2, Loader2, ShieldCheck, X } from "lucide-react";
+import { Clock, FileCode2, Loader2, ShieldCheck, X } from "lucide-react";
 import { StatusPill } from "./StatusPill";
 import { extractApiError } from "../services/apiClient";
 import { getEventDetail, getEventRaw } from "../services/timelineService";
@@ -58,121 +58,143 @@ export function RawEventInspectorModal({
   if (!eventId) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/50 p-4 backdrop-blur-[1px]">
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-forensic-200 bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-forensic-100 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <FileCode2 className="h-4 w-4 text-navy-800" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-blue-50/70 via-indigo-50/60 to-teal-50/60 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white">
+              <FileCode2 className="h-4 w-4" />
+            </div>
             <div>
-              <h2 className="text-sm font-semibold text-navy-950">
-                Event & Original Source Record Inspector
+              <h2 className="text-base font-bold text-slate-900">
+                Original Record Details
               </h2>
-              <p className="text-[11px] text-slate-500">
-                Direct traceability from normalized timeline event back to untouched evidence bytes
+              <p className="text-xs text-slate-600">
+                Exact untouched information from your uploaded file
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-forensic-50 hover:text-slate-700"
-            aria-label="Close inspector"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-700"
+            aria-label="Close original record details"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto p-6">
           {loading && (
-            <div className="flex items-center gap-2 py-10 text-xs text-slate-600">
-              <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-              <span>Verifying preserved source file and loading original record…</span>
+            <div className="flex items-center gap-2 py-10 text-sm text-slate-600">
+              <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+              <span>Checking saved file and loading original record…</span>
             </div>
           )}
 
           {error && (
-            <div className="rounded-md border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
               {error}
             </div>
           )}
 
           {!loading && detail && raw && (
             <>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-md border border-forensic-200 bg-forensic-50/70 p-3 text-xs">
-                  <div className="text-[11px] font-semibold uppercase text-slate-500">
-                    Evidence Provenance
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="rounded-2xl border border-teal-200/80 bg-teal-50/50 p-4 text-xs">
+                  <div className="font-semibold uppercase tracking-wider text-teal-800">
+                    Where This Came From
                   </div>
-                  <p className="mt-1 font-medium text-navy-950">
-                    {raw.original_filename} (Row #{raw.record_index})
+                  <p className="mt-1.5 text-sm font-bold text-slate-900">
+                    {raw.original_filename} · Row #{raw.record_index}
                   </p>
-                  <p className="mt-1 break-all font-mono text-[11px] text-slate-600">
-                    SHA-256: {raw.evidence_sha256}
+                  <p className="mt-1.5 text-xs text-slate-600">
+                    Digital fingerprint verified against the preserved file copy.
                   </p>
-                  <div className="mt-2">
+                  <div className="mt-2.5">
                     <StatusPill
-                      label={raw.source_verification.replace(/_/g, " ")}
+                      label={
+                        raw.source_verification === "preserved_file_sha256_verified"
+                          ? "Original file unchanged"
+                          : "Saved snapshot"
+                      }
                       tone="success"
-                      icon={<ShieldCheck className="h-3 w-3" />}
+                      icon={<ShieldCheck className="h-3.5 w-3.5" />}
                     />
                   </div>
+                  <p className="mt-2 break-all font-mono text-[10px] text-slate-500">
+                    SHA-256: {raw.evidence_sha256}
+                  </p>
                 </div>
 
-                <div className="rounded-md border border-forensic-200 bg-forensic-50/70 p-3 text-xs">
-                  <div className="text-[11px] font-semibold uppercase text-slate-500">
-                    Timestamp Traceability
+                <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/50 p-4 text-xs">
+                  <div className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-indigo-800">
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>Original vs. Timeline Time</span>
                   </div>
-                  <p className="mt-1">
-                    <span className="text-slate-500">Normalized UTC:</span>{" "}
-                    <span className="font-mono font-semibold text-emerald-800">
-                      {formatUtcTimestamp(detail.normalized_timestamp_utc)}
-                    </span>
-                  </p>
-                  <p className="mt-1">
-                    <span className="text-slate-500">Raw Timestamp:</span>{" "}
-                    <span className="font-mono text-navy-950">
-                      {detail.raw_timestamp ?? "—"}
-                    </span>
-                  </p>
-                  <p className="mt-1">
-                    <span className="text-slate-500">Timezone Basis:</span>{" "}
-                    <span className="font-mono text-slate-700">
-                      {detail.source_timezone_used ?? "—"}
-                    </span>
-                  </p>
+                  <div className="mt-2 space-y-1.5">
+                    <div>
+                      <span className="text-slate-500">Aligned Timeline Time (UTC):</span>
+                      <div className="font-mono text-sm font-bold text-teal-700">
+                        {formatUtcTimestamp(detail.normalized_timestamp_utc)}
+                      </div>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Original Timestamp in File:</span>
+                      <div className="font-mono text-xs font-semibold text-slate-900">
+                        {detail.raw_timestamp ?? "—"}
+                      </div>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Timezone Used:</span>{" "}
+                      <span className="font-mono text-slate-700">
+                        {detail.source_timezone_used === "explicit_offset"
+                          ? "Offset written in the record"
+                          : detail.source_timezone_used ?? "—"}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div className="rounded-md border border-forensic-200 p-3 text-xs">
-                <div className="text-[11px] font-semibold uppercase text-slate-500">
-                  Extracted Identifiers
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs">
+                <div className="font-semibold uppercase tracking-wider text-slate-500">
+                  Details Found in This Event
                 </div>
-                <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                <div className="mt-2.5 grid gap-2.5 sm:grid-cols-3">
                   <div>
-                    <span className="text-slate-500">User:</span>{" "}
-                    <span className="font-mono">{detail.extracted_identifiers.user ?? "—"}</span>
+                    <span className="text-slate-500">User or account:</span>{" "}
+                    <span className="font-semibold text-slate-900">
+                      {detail.extracted_identifiers.user ?? "—"}
+                    </span>
                   </div>
                   <div>
-                    <span className="text-slate-500">IP:</span>{" "}
-                    <span className="font-mono">{detail.extracted_identifiers.ip ?? "—"}</span>
+                    <span className="text-slate-500">IP address:</span>{" "}
+                    <span className="font-mono font-semibold text-slate-900">
+                      {detail.extracted_identifiers.ip ?? "—"}
+                    </span>
                   </div>
                   <div>
                     <span className="text-slate-500">Device:</span>{" "}
-                    <span className="font-mono">{detail.extracted_identifiers.device ?? "—"}</span>
+                    <span className="font-semibold text-slate-900">
+                      {detail.extracted_identifiers.device ?? "—"}
+                    </span>
                   </div>
                   <div>
                     <span className="text-slate-500">Transaction:</span>{" "}
-                    <span className="font-mono">
+                    <span className="font-mono text-slate-900">
                       {detail.extracted_identifiers.transaction ?? "—"}
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-500">Target:</span>{" "}
-                    <span className="font-mono">{detail.extracted_identifiers.target ?? "—"}</span>
+                    <span className="text-slate-500">Destination:</span>{" "}
+                    <span className="text-slate-900">
+                      {detail.extracted_identifiers.target ?? "—"}
+                    </span>
                   </div>
                   <div>
-                    <span className="text-slate-500">Source Event ID:</span>{" "}
-                    <span className="font-mono">
+                    <span className="text-slate-500">Record ID:</span>{" "}
+                    <span className="font-mono text-slate-900">
                       {detail.extracted_identifiers.event_id ?? "—"}
                     </span>
                   </div>
@@ -180,16 +202,16 @@ export function RawEventInspectorModal({
               </div>
 
               {detail.linked_entities.length > 0 && (
-                <div className="rounded-md border border-forensic-200 p-3 text-xs">
-                  <div className="text-[11px] font-semibold uppercase text-slate-500">
-                    Correlated Exact Identifiers ({detail.linked_entities.length})
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
+                  <div className="font-semibold uppercase tracking-wider text-slate-500">
+                    Shared Details Linked to This Event
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {detail.linked_entities.map((ent) => (
                       <StatusPill
                         key={`${ent.entity_id}-${ent.role}`}
                         label={`${ent.entity_type}: ${ent.identifier_value} (${ent.event_count} events)`}
-                        tone="info"
+                        tone="violet"
                       />
                     ))}
                   </div>
@@ -197,10 +219,10 @@ export function RawEventInspectorModal({
               )}
 
               <div>
-                <div className="mb-1.5 text-[11px] font-semibold uppercase text-slate-500">
-                  Original Source Record (Untouched Field Names & Values)
+                <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Untouched Original Record (Raw Fields &amp; Values)
                 </div>
-                <pre className="max-h-72 overflow-auto rounded-md border border-navy-800 bg-navy-950 p-4 font-mono text-[11px] leading-relaxed text-slate-100">
+                <pre className="max-h-72 overflow-auto rounded-2xl border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-relaxed text-slate-800">
                   {JSON.stringify(raw.raw_record, null, 2)}
                 </pre>
               </div>

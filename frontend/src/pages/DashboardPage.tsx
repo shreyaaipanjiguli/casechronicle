@@ -1,42 +1,52 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
-  Activity,
   AlertCircle,
   ArrowRight,
-  Database,
-  FileWarning,
-  FolderOpen,
+  CalendarClock,
+  FileText,
+  FolderKanban,
+  FolderPlus,
+  HelpCircle,
   Loader2,
-  RefreshCw,
-  Server,
+  Sparkles,
 } from "lucide-react";
 import { Card } from "../components/Card";
-import { ConnectionStatusBadge } from "../components/ConnectionStatusBadge";
+import { CaseFormModal } from "../components/CaseFormModal";
 import { EmptyState } from "../components/EmptyState";
-import { StatusPill } from "../components/StatusPill";
-import type { BackendHealthResult } from "../hooks/useBackendHealth";
-import { apiBaseUrl, extractApiError } from "../services/apiClient";
-import { listCases } from "../services/caseService";
-import type { InvestigationCase } from "../types/case";
+import { StatusPill, type StatusTone } from "../components/StatusPill";
+import { extractApiError } from "../services/apiClient";
+import { createCase, listCases } from "../services/caseService";
+import type { CaseCreatePayload, InvestigationCase } from "../types/case";
 import { formatUtcTimestamp } from "../utils/formatters";
 
+const STATUS_DISPLAY: Record<string, { label: string; tone: StatusTone }> = {
+  open: { label: "Active", tone: "info" },
+  in_review: { label: "In Review", tone: "violet" },
+  closed: { label: "Completed", tone: "success" },
+  archived: { label: "Archived", tone: "neutral" },
+};
+
 export function DashboardPage() {
-  const health = useOutletContext<BackendHealthResult>();
+  const navigate = useNavigate();
   const [cases, setCases] = useState<InvestigationCase[]>([]);
-  const [casesLoading, setCasesLoading] = useState(true);
-  const [casesError, setCasesError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const loadCases = useCallback(async () => {
-    setCasesLoading(true);
-    setCasesError(null);
+    setLoading(true);
+    setError(null);
     try {
       const data = await listCases(false);
       setCases(data);
     } catch (err) {
-      setCasesError(extractApiError(err).message);
+      setError(extractApiError(err).message);
     } finally {
-      setCasesLoading(false);
+      setLoading(false);
     }
   }, []);
 
@@ -44,210 +54,289 @@ export function DashboardPage() {
     void loadCases();
   }, [loadCases]);
 
-  const totalEvidenceCount = cases.reduce((sum, c) => sum + c.evidence_count, 0);
+  async function handleCreate(
+    payload: CaseCreatePayload
+  ): Promise<InvestigationCase | void> {
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const created = await createCase(payload);
+      await loadCases();
+      return created;
+    } catch (err) {
+      setCreateError(extractApiError(err).message);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  const totalFiles = cases.reduce((sum, c) => sum + c.evidence_count, 0);
+  const totalEvents = cases.reduce((sum, c) => sum + c.valid_events_count, 0);
+  const totalAttention = cases.reduce(
+    (sum, c) => sum + c.invalid_records_count,
+    0
+  );
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-navy-950">
-            Investigation Workspace Dashboard
-          </h1>
-          <p className="mt-1 text-xs text-slate-600">
-            Live backend telemetry and real database-backed investigation
-            case summaries.
-          </p>
-        </div>
+    <div className="space-y-7">
+      {/* Welcome Banner */}
+      <section className="rounded-3xl border border-indigo-100 bg-gradient-to-r from-blue-50 via-indigo-50/70 to-teal-50/70 p-6 sm:p-8">
+        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+          Welcome to CaseChronicle!
+        </h1>
+        <p className="mt-1.5 text-sm text-slate-600 sm:text-base">
+          Your workspace for understanding digital activity records.
+        </p>
+      </section>
 
+      {/* Three Main Action Cards */}
+      <section className="grid gap-5 md:grid-cols-3">
         <button
           type="button"
           onClick={() => {
-            void health.refresh();
-            void loadCases();
+            setCreateError(null);
+            setCreateOpen(true);
           }}
-          disabled={health.state === "loading" || casesLoading}
-          className="inline-flex items-center gap-2 rounded-md border border-forensic-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-forensic-50 disabled:cursor-not-allowed disabled:opacity-50"
+          className="group flex flex-col justify-between rounded-2xl border border-blue-200/80 bg-white p-6 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md"
         >
-          <RefreshCw
-            className={`h-3.5 w-3.5 ${
-              health.state === "loading" || casesLoading ? "animate-spin" : ""
-            }`}
-          />
-          <span>Refresh Workspace</span>
+          <div>
+            <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-xs">
+              <FolderPlus className="h-5 w-5" />
+            </div>
+            <h2 className="mt-4 text-base font-bold text-slate-900">
+              Start an Investigation
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+              Create a new investigation and add the records you want to
+              examine.
+            </p>
+          </div>
+          <div className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 group-hover:gap-2">
+            <span>New Investigation</span>
+            <ArrowRight className="h-4 w-4 transition-all" />
+          </div>
         </button>
-      </div>
 
-      {/* Real Backend Health Status Panel */}
+        <Link
+          to="/cases"
+          className="group flex flex-col justify-between rounded-2xl border border-teal-200/80 bg-white p-6 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-md"
+        >
+          <div>
+            <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-xs">
+              <FolderKanban className="h-5 w-5" />
+            </div>
+            <h2 className="mt-4 text-base font-bold text-slate-900">
+              My Investigations
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+              Continue working on your existing investigations.
+            </p>
+          </div>
+          <div className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 group-hover:gap-2">
+            <span>Open Investigations</span>
+            <ArrowRight className="h-4 w-4 transition-all" />
+          </div>
+        </Link>
+
+        <Link
+          to="/how-it-works"
+          className="group flex flex-col justify-between rounded-2xl border border-indigo-200/80 bg-white p-6 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md"
+        >
+          <div>
+            <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-xs">
+              <HelpCircle className="h-5 w-5" />
+            </div>
+            <h2 className="mt-4 text-base font-bold text-slate-900">
+              How It Works
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+              Learn how CaseChronicle turns separate records into one clear
+              timeline.
+            </p>
+          </div>
+          <div className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600 group-hover:gap-2">
+            <span>View Step-by-Step Guide</span>
+            <ArrowRight className="h-4 w-4 transition-all" />
+          </div>
+        </Link>
+      </section>
+
+      {/* Friendly Live Statistics */}
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+            <FolderKanban className="h-4 w-4 text-blue-500" />
+            <span>Active Investigations</span>
+          </div>
+          <div className="mt-2 text-2xl font-extrabold text-slate-900">
+            {loading ? "—" : cases.length}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Workspaces currently open
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+            <FileText className="h-4 w-4 text-indigo-500" />
+            <span>Files Uploaded</span>
+          </div>
+          <div className="mt-2 text-2xl font-extrabold text-slate-900">
+            {loading ? "—" : totalFiles}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Original files safely preserved
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+            <CalendarClock className="h-4 w-4 text-teal-600" />
+            <span>Events Organized</span>
+          </div>
+          <div className="mt-2 text-2xl font-extrabold text-slate-900">
+            {loading ? "—" : totalEvents}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Ready to read on your timelines
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+            <AlertCircle className="h-4 w-4 text-rose-500" />
+            <span>Records Needing Attention</span>
+          </div>
+          <div className="mt-2 text-2xl font-extrabold text-slate-900">
+            {loading ? "—" : totalAttention}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Set aside safely for your review
+          </p>
+        </div>
+      </section>
+
+      {/* Recent Investigations */}
       <Card
-        title="Backend Service & Database Connectivity"
-        subtitle={`Live probe against ${apiBaseUrl}/health`}
-        headerAction={<ConnectionStatusBadge state={health.state} compact />}
+        title="Recent Investigations"
+        subtitle="Pick up right where you left off"
+        headerAction={
+          cases.length > 0 ? (
+            <Link
+              to="/cases"
+              className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-600 hover:underline"
+            >
+              <span>See all</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          ) : undefined
+        }
       >
-        {health.state === "loading" && !health.data && (
-          <div className="flex items-center gap-3 rounded-md border border-blue-100 bg-blue-50/70 px-4 py-3 text-xs text-blue-900">
-            <Activity className="h-4 w-4 animate-pulse text-blue-600" />
-            <span>Querying FastAPI health endpoint…</span>
+        {loading ? (
+          <div className="flex items-center gap-2 py-8 text-sm text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+            <span>Loading your investigations…</span>
           </div>
-        )}
-
-        {health.state === "error" && health.error && (
-          <div className="rounded-md border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-              <div className="space-y-1">
-                <p className="font-semibold">
-                  Backend Connection Failed ({health.error.code})
-                </p>
-                <p className="text-rose-800">{health.error.message}</p>
-                <p className="pt-1 font-mono text-[11px] text-rose-700">
-                  Target: {apiBaseUrl}/health
-                </p>
-              </div>
-            </div>
+        ) : error ? (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+            {error}
           </div>
-        )}
+        ) : cases.length === 0 ? (
+          <EmptyState
+            icon={<Sparkles className="h-5 w-5" />}
+            title="You haven't started an investigation yet"
+            description="Start by giving your investigation a name. Next, you'll upload CSV or JSON activity files and CaseChronicle will guide you step by step."
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateError(null);
+                  setCreateOpen(true);
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:from-blue-700 hover:to-indigo-700"
+              >
+                <FolderPlus className="h-4 w-4" />
+                <span>Start Your First Investigation</span>
+              </button>
+            }
+          />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {cases.slice(0, 6).map((item) => {
+              const statusBadge = STATUS_DISPLAY[item.status] ?? {
+                label: item.status,
+                tone: "neutral" as StatusTone,
+              };
+              return (
+                <Link
+                  key={item.id}
+                  to={`/cases/${item.id}`}
+                  className="group rounded-2xl border border-slate-200/80 bg-slate-50/40 p-5 transition hover:border-indigo-200 hover:bg-white hover:shadow-md"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="truncate text-base font-bold text-slate-900 group-hover:text-indigo-700">
+                        {item.title}
+                      </h3>
+                      {item.description && (
+                        <p className="mt-1 line-clamp-2 text-xs text-slate-600">
+                          {item.description}
+                        </p>
+                      )}
+                    </div>
+                    <StatusPill
+                      label={statusBadge.label}
+                      tone={statusBadge.tone}
+                    />
+                  </div>
 
-        {health.data && (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-md border border-forensic-200 bg-forensic-50/60 p-3.5">
-              <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                <Server className="h-3.5 w-3.5 text-navy-700" />
-                <span>Service</span>
-              </div>
-              <p className="mt-1.5 text-sm font-semibold text-navy-950">
-                {health.data.service}
-              </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500">
-                v{health.data.version} · {health.data.environment}
-              </p>
-            </div>
+                  <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                    <span>
+                      <strong className="text-slate-800">
+                        {item.evidence_count}
+                      </strong>{" "}
+                      file{item.evidence_count === 1 ? "" : "s"}
+                    </span>
+                    <span>&middot;</span>
+                    <span>
+                      <strong className="text-slate-800">
+                        {item.valid_events_count}
+                      </strong>{" "}
+                      event{item.valid_events_count === 1 ? "" : "s"}
+                    </span>
+                    {item.invalid_records_count > 0 && (
+                      <>
+                        <span>&middot;</span>
+                        <span className="font-medium text-amber-700">
+                          {item.invalid_records_count} needing attention
+                        </span>
+                      </>
+                    )}
+                  </div>
 
-            <div className="rounded-md border border-forensic-200 bg-forensic-50/60 p-3.5">
-              <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                <Database className="h-3.5 w-3.5 text-navy-700" />
-                <span>Database</span>
-              </div>
-              <p className="mt-1.5 text-sm font-semibold text-navy-950">
-                {health.data.database.connected ? "Connected" : "Disconnected"}
-              </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500">
-                Dialect: {health.data.database.dialect}
-              </p>
-            </div>
-
-            <div className="rounded-md border border-forensic-200 bg-forensic-50/60 p-3.5">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                Active Cases / Evidence
-              </div>
-              <p className="mt-1.5 text-sm font-semibold text-navy-950">
-                {cases.length} case(s) · {totalEvidenceCount} file(s)
-              </p>
-              <p className="mt-0.5 text-[11px] text-slate-500">
-                Derived directly from SQLite
-              </p>
-            </div>
-
-            <div className="rounded-md border border-forensic-200 bg-forensic-50/60 p-3.5">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                Server Timestamp
-              </div>
-              <p className="mt-1.5 font-mono text-xs font-medium text-navy-950">
-                {formatUtcTimestamp(health.data.timestamp_utc)}
-              </p>
-              <p className="mt-0.5 text-[11px] text-slate-500">
-                Checked: {formatUtcTimestamp(health.lastCheckedAt)}
-              </p>
-            </div>
+                  <div className="mt-3 text-[11px] text-slate-400">
+                    Updated {formatUtcTimestamp(item.updated_at)}
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         )}
       </Card>
 
-      {/* Real Active Cases & Timeline Readiness */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card
-          title="Active Investigation Cases"
-          subtitle="Live records from GET /api/v1/cases"
-          headerAction={
-            <Link
-              to="/cases"
-              className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
-            >
-              <span>Manage Cases</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          }
-        >
-          {casesLoading ? (
-            <div className="flex items-center gap-2 py-8 text-xs text-slate-600">
-              <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-              <span>Loading active cases…</span>
-            </div>
-          ) : casesError ? (
-            <div className="rounded-md border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
-              {casesError}
-            </div>
-          ) : cases.length === 0 ? (
-            <EmptyState
-              icon={<FolderOpen className="h-5 w-5" />}
-              title="No active investigation cases yet"
-              description="Create your first case on the Cases page to upload CSV/JSON digital records, map fields, and validate timestamps."
-              action={
-                <Link
-                  to="/cases"
-                  className="inline-flex items-center gap-1.5 rounded-md bg-navy-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-navy-800"
-                >
-                  <span>Go to Cases</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              }
-            />
-          ) : (
-            <ul className="divide-y divide-forensic-100">
-              {cases.slice(0, 5).map((item) => (
-                <li
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
-                >
-                  <div className="min-w-0">
-                    <Link
-                      to={`/cases/${item.id}`}
-                      className="block truncate text-xs font-semibold text-navy-950 hover:text-blue-700 hover:underline"
-                    >
-                      {item.case_number} · {item.title}
-                    </Link>
-                    <p className="mt-0.5 text-[11px] text-slate-500">
-                      {item.evidence_count} evidence file(s) · Default TZ:{" "}
-                      {item.default_timezone}
-                    </p>
-                  </div>
-                  <StatusPill label={item.status} tone="info" />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card
-          title="Investigation Pipeline & Forensic Readiness"
-          subtitle="Phases 1–5 active inside each Case Workspace"
-        >
-          <EmptyState
-            icon={<FileWarning className="h-5 w-5" />}
-            badge="Timeline, Correlation & Findings Active"
-            title="Open a case to inspect timelines and findings"
-            description="Upload CSV/JSON records, map fields and timezones, inspect the unified UTC timeline with raw source drilldown, review quarantined records, and run deterministic duplicate & shared-identifier correlation inside any Case Workspace."
-            action={
-              <Link
-                to="/cases"
-                className="inline-flex items-center gap-1.5 rounded-md border border-forensic-200 bg-white px-3.5 py-2 text-xs font-medium text-navy-900 hover:bg-forensic-50"
-              >
-                <span>Open Cases Directory</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            }
-          />
-        </Card>
-      </div>
+      <CaseFormModal
+        open={createOpen}
+        mode="create"
+        submitting={creating}
+        error={createError}
+        onClose={() => setCreateOpen(false)}
+        onSubmitCreate={handleCreate}
+        onSubmitEdit={async () => {}}
+        onOpenCreatedInvestigation={(caseId) => {
+          setCreateOpen(false);
+          navigate(`/cases/${caseId}?tab=files`);
+        }}
+      />
     </div>
   );
 }

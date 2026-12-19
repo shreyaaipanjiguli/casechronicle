@@ -1,0 +1,6 @@
+﻿event_id,timestamp,event_type,user_id,ip_address,device_id,summary
+Q001,2026-12-18T12:00:00+05:30,login,user_404,192.0.2.40,device_D,Valid record
+Q002,,file_access,user_404,192.0.2.40,device_D,Missing timestamp
+Q003,not-a-date,login,user_505,198.51.100.50,device_E,Invalid timestamp
+Q004,2026-12-18T12:30:00+05:30,download,user_404,192.0.2.40,device_D,Another valid record
+Q005,2026-12-18T12:30:00+05:30,download,user_404,192.0.2.40,device_D,Duplicate event candidate

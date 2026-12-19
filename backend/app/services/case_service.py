@@ -10,7 +10,10 @@ from sqlalchemy.orm import Session
 from app.models.audit import AuditLog
 from app.models.base import utc_now
 from app.models.case import InvestigationCase
+from app.models.entity import Entity
+from app.models.event import Event
 from app.models.evidence import EvidenceFile
+from app.models.finding import Finding
 from app.schemas.case import CaseArchiveResponse, CaseCreate, CaseResponse, CaseUpdate
 from app.services.audit_service import record_audit_log
 
@@ -28,7 +31,15 @@ def _generate_case_number(db: Session) -> str:
     return f"CC-{uuid.uuid4().hex[:10].upper()}"
 
 
-def _to_case_response(case: InvestigationCase, evidence_count: int) -> CaseResponse:
+def _to_case_response(
+    case: InvestigationCase,
+    *,
+    evidence_count: int = 0,
+    valid_events_count: int = 0,
+    invalid_records_count: int = 0,
+    findings_count: int = 0,
+    entities_count: int = 0,
+) -> CaseResponse:
     return CaseResponse(
         id=case.id,
         case_number=case.case_number,
@@ -37,6 +48,10 @@ def _to_case_response(case: InvestigationCase, evidence_count: int) -> CaseRespo
         status=case.status,
         default_timezone=case.default_timezone,
         evidence_count=evidence_count,
+        valid_events_count=valid_events_count,
+        invalid_records_count=invalid_records_count,
+        findings_count=findings_count,
+        entities_count=entities_count,
         created_at=case.created_at,
         updated_at=case.updated_at,
         archived_at=case.archived_at,
@@ -54,15 +69,62 @@ def get_case_or_404(db: Session, case_id: uuid.UUID) -> InvestigationCase:
     return case
 
 
-def _get_evidence_counts(db: Session, case_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+def _get_case_metrics(db: Session, case_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, int]]:
     if not case_ids:
         return {}
-    rows = db.execute(
+    metrics: dict[uuid.UUID, dict[str, int]] = {
+        cid: {
+            "evidence_count": 0,
+            "valid_events_count": 0,
+            "invalid_records_count": 0,
+            "findings_count": 0,
+            "entities_count": 0,
+        }
+        for cid in case_ids
+    }
+    for cid, cnt in db.execute(
         select(EvidenceFile.case_id, func.count(EvidenceFile.id))
         .where(EvidenceFile.case_id.in_(case_ids))
         .group_by(EvidenceFile.case_id)
-    ).all()
-    return {row[0]: int(row[1]) for row in rows}
+    ).all():
+        metrics[cid]["evidence_count"] = int(cnt)
+
+    for cid, cnt in db.execute(
+        select(Event.case_id, func.count(Event.id))
+        .where(
+            Event.case_id.in_(case_ids),
+            Event.timestamp_status == "valid",
+            Event.parse_status == "valid",
+        )
+        .group_by(Event.case_id)
+    ).all():
+        metrics[cid]["valid_events_count"] = int(cnt)
+
+    for cid, cnt in db.execute(
+        select(Event.case_id, func.count(Event.id))
+        .where(
+            Event.case_id.in_(case_ids),
+            (Event.timestamp_status != "valid") | (Event.parse_status != "valid"),
+        )
+        .group_by(Event.case_id)
+    ).all():
+        metrics[cid]["invalid_records_count"] = int(cnt)
+
+    for cid, cnt in db.execute(
+        select(Finding.case_id, func.count(Finding.id))
+        .where(Finding.case_id.in_(case_ids))
+        .group_by(Finding.case_id)
+    ).all():
+        metrics[cid]["findings_count"] = int(cnt)
+
+    for cid, cnt in db.execute(
+        select(Entity.case_id, func.count(Entity.id))
+        .where(Entity.case_id.in_(case_ids))
+        .group_by(Entity.case_id)
+    ).all():
+        metrics[cid]["entities_count"] = int(cnt)
+
+    return metrics
 
 
 def create_case(db: Session, payload: CaseCreate) -> CaseResponse:
@@ -119,15 +181,15 @@ def list_cases(
         stmt = stmt.where(InvestigationCase.status != "archived")
 
     cases = list(db.scalars(stmt).all())
-    counts = _get_evidence_counts(db, [c.id for c in cases])
-    return [_to_case_response(c, counts.get(c.id, 0)) for c in cases]
+    metrics = _get_case_metrics(db, [c.id for c in cases])
+    return [_to_case_response(c, **metrics[c.id]) for c in cases]
 
 
 def get_case_detail(db: Session, case_id: uuid.UUID) -> CaseResponse:
-    """Return a single investigation case with its live evidence file count."""
+    """Return a single investigation case with its live database counts."""
     case = get_case_or_404(db, case_id)
-    counts = _get_evidence_counts(db, [case.id])
-    return _to_case_response(case, counts.get(case.id, 0))
+    metrics = _get_case_metrics(db, [case.id])
+    return _to_case_response(case, **metrics[case.id])
 
 
 def update_case(db: Session, case_id: uuid.UUID, payload: CaseUpdate) -> CaseResponse:
@@ -185,8 +247,8 @@ def update_case(db: Session, case_id: uuid.UUID, payload: CaseUpdate) -> CaseRes
         db.commit()
         db.refresh(case)
 
-    counts = _get_evidence_counts(db, [case.id])
-    return _to_case_response(case, counts.get(case.id, 0))
+    metrics = _get_case_metrics(db, [case.id])
+    return _to_case_response(case, **metrics[case.id])
 
 
 def archive_case(db: Session, case_id: uuid.UUID) -> CaseArchiveResponse:
@@ -209,8 +271,8 @@ def archive_case(db: Session, case_id: uuid.UUID) -> CaseArchiveResponse:
         db.commit()
         db.refresh(case)
 
-    counts = _get_evidence_counts(db, [case.id])
-    case_resp = _to_case_response(case, counts.get(case.id, 0))
+    metrics = _get_case_metrics(db, [case.id])
+    case_resp = _to_case_response(case, **metrics[case.id])
     return CaseArchiveResponse(
         case=case_resp,
         message=(

@@ -77,9 +77,12 @@ def test_manual_mapping_validation_and_reuse_hints(client: TestClient) -> None:
     assert saved["mapping"]["timestamp"] == "ts"
     assert saved["source_timezone"] == "America/New_York"
 
-    # File B sees File A's confirmed mapping as a reusable hint
+    # File B sees File A's confirmed mapping as a reusable hint and sample column previews
     res_b = client.get(f"/api/v1/evidence/{ev_b}/mappings").json()
     assert res_b["is_confirmed"] is False
     assert len(res_b["reusable_mappings"]) == 1
     assert res_b["reusable_mappings"][0]["source_filename"] == "file_a.csv"
     assert res_b["reusable_mappings"][0]["mapping"]["timestamp"] == "ts"
+    assert res_b["sample_values"]["ts"] == ["2026-05-01 11:00:00"]
+    assert res_b["sample_values"]["evt"] == ["logout"]
+    assert res_b["sample_values"]["usr"] == ["bob"]

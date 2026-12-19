@@ -359,11 +359,34 @@ def _get_or_create_field_mapping(db: Session, evidence: EvidenceFile) -> FieldMa
     return mapping_row
 
 
+def _extract_sample_values(evidence: EvidenceFile) -> dict[str, list[str]]:
+    """Collect up to 3 real distinct non-empty sample values per column from preserved bytes."""
+    try:
+        parsed = _load_and_parse_preserved_evidence(evidence)
+    except HTTPException:
+        return {}
+    samples: dict[str, list[str]] = {h: [] for h in parsed.headers}
+    for rec in parsed.records[:40]:
+        if not rec.is_structurally_valid:
+            continue
+        for header in parsed.headers:
+            if len(samples[header]) >= 3:
+                continue
+            val = rec.raw_record.get(header)
+            if val is None:
+                continue
+            text = str(val).strip()
+            if text and text not in samples[header]:
+                samples[header].append(text[:80])
+    return samples
+
+
 def get_evidence_mappings(db: Session, evidence_id: uuid.UUID) -> FieldMappingResponse:
-    """Return detected headers, advisory suggestions, confirmed mapping, and reusable case mappings."""
+    """Return detected headers, sample values, advisory suggestions, confirmed mapping, and reusable case mappings."""
     evidence = get_evidence_or_404(db, evidence_id)
     mapping_row = _get_or_create_field_mapping(db, evidence)
     header_set = set(mapping_row.detected_headers_json)
+    sample_values = _extract_sample_values(evidence)
 
     # Find confirmed mappings from other files in the same case for optional reuse
     peer_rows = db.execute(
@@ -402,6 +425,7 @@ def get_evidence_mappings(db: Session, evidence_id: uuid.UUID) -> FieldMappingRe
     return FieldMappingResponse(
         evidence_id=evidence.id,
         detected_headers=mapping_row.detected_headers_json,
+        sample_values=sample_values,
         suggestions=suggestions,
         mapping=mapping_row.mapping_json or {},
         source_timezone=mapping_row.source_timezone,
