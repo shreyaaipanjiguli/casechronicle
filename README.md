@@ -9,6 +9,7 @@ CaseChronicle is a ForensicTech web application built for **Hackday 2.0** (**FOR
 ## Current Status: Phase 0–6 Complete (Full End-to-End Prototype Including PDF Reports)
 
 ### Implemented Functionality (Verified in Phases 1–6)
+
 - **Documentation & Architecture:** [PLAN.md](PLAN.md), [DECISIONS.md](DECISIONS.md), environment templates, and `.gitignore`.
 - **Modular FastAPI Backend (`backend/`):**
   - Application configuration (`pydantic-settings`) and environment-driven database setup.
@@ -29,6 +30,7 @@ CaseChronicle is a ForensicTech web application built for **Hackday 2.0** (**FOR
 - **Automated Checks:** Backend `pytest` suite (27 tests covering Phases 1–6 including PDF content verification, case isolation, and integrity checks) and frontend TypeScript/Vite build verification.
 
 ### Planned / Future Enhancements (Beyond Prototype Scope)
+
 - Multi-user authentication & role-based access control (RBAC).
 - PostgreSQL production deployment configuration & external RFC 3161 trusted timestamping.
 
@@ -37,6 +39,7 @@ CaseChronicle is a ForensicTech web application built for **Hackday 2.0** (**FOR
 ## Evidence Integrity Principles & Prototype Limitations
 
 CaseChronicle is designed around strict forensic-hygiene principles:
+
 - **No silent drops:** Invalid or unparseable records are preserved and surfaced explicitly.
 - **Raw preservation:** Original raw timestamp strings and raw JSON source records are stored separately from derived timeline events.
 - **SHA-256 on raw bytes:** Hashes are computed over original uploaded bytes prior to parsing.
@@ -91,6 +94,7 @@ casechronicle/
 ## Local Development Setup (Windows PowerShell)
 
 ### Prerequisites
+
 - Python 3.13+
 - Node.js 24+ and npm 11+
 
@@ -124,6 +128,7 @@ npm run dev -- --host 127.0.0.1 --port 5173
 ### 3. Running Automated Checks
 
 **Backend tests:**
+
 ```powershell
 cd backend
 .\.venv\Scripts\Activate.ps1
@@ -131,6 +136,7 @@ pytest
 ```
 
 **Frontend typecheck & build:**
+
 ```powershell
 cd frontend
 npm run build
