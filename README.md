@@ -22,22 +22,31 @@ CaseChronicle provides a single workflow for importing these records, preserving
 
 The system is designed to support investigation—not to make conclusions on an investigator's behalf. A detected pattern is an observation that requires human interpretation.
 
-## Product walkthrough
+## Try CaseChronicle
 
-The deployed application includes a guided landing page and a sample investigation that can be opened without creating an account.
+The live application supports **two distinct demo experiences**. They serve different purposes:
 
-1. Open the [live application](https://casechronicle-frontend.onrender.com/).
-2. Select **Try the Demo**.
-3. Open the sample investigation and explore its evidence, timeline, insights, records needing attention, key events, and reports.
+### 1. Preloaded Demo — explore the completed investigation
 
-The sample investigation currently demonstrates four evidence files and 23 organized timeline events, with three records surfaced for additional review. All sample records are fictional.
+[**Open the live application**](https://casechronicle-frontend.onrender.com/) and select **Try the Demo** on the landing page.
+
+This opens an existing, preloaded fictional investigation. Its evidence has already been imported and processed, so the workspace opens with investigation data ready to explore. It demonstrates the resulting experience: evidence inventory, reconstructed timeline, entity connections, analytical findings, records needing review, key events, and reports.
+
+**No file downloads or uploads are needed for this experience.** It is the quickest way to explore the product.
+
+### 2. New Investigation — experience the complete workflow
+
+The repository includes a separate, coordinated set of four fictional evidence files in the `demo-evidence/` directory. These files are intended to be imported together into a **new investigation**, not into the preloaded demo.
+
+This experience starts with an empty investigation and demonstrates the workflow from the beginning: create an investigation, upload the four sample files, complete Quick Import by confirming field mappings and timestamp details, then explore the resulting timeline, correlations, findings, review workflow, and report.
+
+For the sample files, the timezone-naive timestamps in `story_file_activity_naive.csv` use `Asia/Kolkata`; timestamps in `story_unix_transactions.csv` are Unix seconds. The import flow may ask for these details.
+
+**The distinction:** the preloaded demo shows the finished investigation immediately; the four-file dataset lets the application process evidence from the start. Both use fictional sample data and demonstrate different parts of CaseChronicle.
 
 ## Demonstration Environment
 
-CaseChronicle provides two complementary ways to evaluate the application:
-
-- **Hosted demonstration:** The [live application](https://casechronicle-frontend.onrender.com/) includes a preloaded investigation for immediate exploration of the workspace, processed evidence, chronological timeline, analytical findings, entity relationships, review workflow, and report generation.
-- **Reproducible evidence dataset:** The repository includes a coordinated, fictional four-file dataset that exercises the evidence-ingestion and investigation pipeline from initial upload through analysis and reporting.
+The hosted application and the reproducible evidence dataset complement one another: the hosted preloaded case supports immediate product exploration, while the downloadable dataset demonstrates evidence ingestion and reconstruction from a fresh case.
 
 ### Sample Evidence Dataset
 
