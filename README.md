@@ -1,87 +1,344 @@
-# CaseChronicle        
+# CaseChronicle
+### From scattered digital records to one clear, traceable investigation timeline.
 
-https://casechronicle-frontend.onrender.com/
+<p align="center">
+  <a href="https://casechronicle-frontend.onrender.com/"><strong>🚀 Open the Live Application</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://casechronicle.onrender.com/docs">API Documentation</a>
+  &nbsp;·&nbsp;
+  <a href="https://casechronicle.onrender.com/api/v1/health">API Health</a>
+</p>
 
-> **"From scattered digital records to one clear investigation timeline."**
->
-> *Understand your digital evidence. See what happened, when it happened, and which records are connected — without losing sight of the original evidence.*
+> **CaseChronicle is a digital investigation workspace that turns disconnected activity exports into a unified, explainable timeline — while preserving the original records and clearly separating evidence from investigative leads.**
 
-CaseChronicle is a ForensicTech investigation workspace built for **Hackday 2.0** (**FOR02 — Digital Crime Timeline Reconstructor**). It helps both first-time investigators and technical analysts turn scattered log exports (`CSV`, semicolon-CSV, `TSV`, `JSON`, `JSONL`) into a traceable, timezone-normalized chronological timeline, explore connections visually, detect deterministic patterns, bookmark key events, verify stored file integrity, and export PDF investigation reports.
-
----
-
-## Problem & Solution
-
-During an incident or digital inquiry, activity is spread across separate exports—authentication logs, file access logs, gateway/transaction exports, and proxy logs—often with inconsistent column names, mixed timezones, naive clocks, Unix epoch numbers, malformed rows, and repeated records.
-
-CaseChronicle brings these files into one deterministic workspace where every normalized event stays linked back to its preserved raw file bytes and exact source record number.
+Built for **Hackday 2.0 · FOR02 — Digital Crime Timeline Reconstructor**.
 
 ---
 
-## Key Implemented Capabilities
+## 1. The problem
 
-### 1. Beginner-Friendly Guided Workflow & Simple / Expert Mode
-- **Quick Import (`POST /api/v1/cases/{case_id}/quick-import`):** Drag-and-drop multi-file intake that auto-accepts high-confidence field matches and asks only genuinely needed questions (unknown timestamp column, naive-timestamp source timezone, or Unix epoch unit). Every automatic assumption is shown on screen, written to `AuditLog`, and included in PDF exports.
-- **One-Click Fictional Demo (`POST /api/v1/demo/load`):** Loads committed fictional demo files (`demo-evidence/story_*`) through the real upload, Quick Import, and analysis pipelines (reusing an active demo case unless `force_new=true`).
-- **Simple / Expert Toggle & Onboarding:** Persistent `Simple` vs `Expert` interface mode, plain-language `glossary.ts` definitions + `InfoTip` tooltips, collapsible *"What am I looking at?"* tab guides, persistent 5-step progress tracker, and a 4-step walkthrough tour.
+A digital incident rarely leaves its story in one place. Relevant activity may be scattered across:
 
-### 2. Evidence Intake, Preservation & Multi-Format Parsing
-- **Supported Input Formats:** Standard comma-separated `.csv`, semicolon-delimited `.csv`, tab-separated `.tsv`, JSON arrays/objects (including nested objects flattened with dotted keys), and `.jsonl` (newline-delimited JSON).
-- **Byte-Level Preservation & SHA-256:** Uploaded bytes are saved untouched under UUID-scoped private storage (`backend/uploads/`) with exact pre-parse SHA-256 hashing.
-- **Bulk Integrity Verification (`POST /api/v1/cases/{case_id}/evidence/verify`):** Re-hashes stored files on demand (`OK`, `MISMATCH`, `MISSING`) and logs results to `AuditLog`.
-- **Non-Destructive Timezone Normalization:** Supports ISO 8601, common date/time formats, explicit offsets, selected naive timezones (`zoneinfo`), explicit DST ambiguity/nonexistence detection, confirmed Unix epoch seconds/milliseconds, and explicit investigator clock-offset correction (`clock_offset_seconds`) while preserving `raw_timestamp`.
+- Authentication and sign-in logs
+- File access and download records
+- Network, proxy, and gateway exports
+- Transaction or application activity
+- Device and account activity from different systems
 
-### 3. Visual Investigation Overview
-- **Chronological Swimlane Timeline (`GET /api/v1/cases/{case_id}/timeline/overview`):** Interactive SVG swimlanes grouped by User/Account, IP Address, Device, or Source File with UTC / Case-Local display toggle, long quiet-gap markers, cross-source indicators, and server-side 5,000-event cap with explicit truncation disclosure.
-- **Activity Heatmap & Deterministic Story View (`GET /api/v1/cases/{case_id}/story`):** Date × Hour UTC activity intensity matrix plus rule-based session narrative paragraphs (split at 30-minute gaps) linking each sentence directly to underlying event IDs without AI inference.
-- **Connection Graph (`GET /api/v1/cases/{case_id}/graph`):** Deterministic 3-column SVG relationship map (Users -> IPs -> Devices/Transactions) built from exact `Entity`/`EventEntity` links, initially showing top 60 nodes with a *Show More* toggle and explicit non-identity disclaimer.
+These records rarely agree out of the box. They may use different column names, file formats, timezones, timestamp conventions, or clock settings. Some rows may be malformed, incomplete, duplicated, or impossible to place confidently in time.
 
-### 4. Deterministic Pattern Detection, Deduplication & Investigator Tools
-- **8 Configurable Pattern Rules (`R1`–`R8`):**
-  - `R1` Many addresses (3+ distinct IPs within 30m)
-  - `R2` Shared device (2+ accounts on one device within 30m)
-  - `R3` Transaction without login (4h lookback)
-  - `R4` Activity after logout
-  - `R5` Activity burst (8+ events in 5m)
-  - `R6` Quiet gap (2h+ pause)
-  - `R7` Outside working hours (configurable start/end hours in case timezone)
-  - `R8` Access then download (within 15m)
-  Thresholds are configurable per case via `GET`/`PUT /api/v1/cases/{case_id}/rule-settings`, and investigator review statuses (`open`, `verified`, `needs_follow_up`, `dismissed`) plus notes persist across re-runs.
-- **Non-Destructive Duplicate Detection:** Flags duplicate candidates matching normalized UTC timestamp, event type, and core identifiers without deleting source records.
-- **Quarantine & Source Inspection:** Invalid/missing/ambiguous timestamps and malformed CSV/JSONL rows are quarantined in **Records Needing Attention** (`/invalid-records`), never silently dropped. Any timeline event opens **Inspect Raw Record** (`/events/{event_id}/raw`) showing original fields directly from preserved bytes.
-- **Key Events, Quick Filters & Exports:** Event bookmarking with investigator notes (`/bookmarks`), quick chips (*Cross-Source*, *Flagged by Rule*, *Bookmarked*, *Duplicates*), filtered CSV/JSON timeline downloads (`/timeline/export`), and dual-mode ReportLab PDF reports (`report_mode=full|short`) featuring cover metadata, TOC, executive/overview metrics, activity-by-hour chart, evidence hashes, methodology & import assumptions, timeline, correlations, duplicates, findings + notes, quarantined quality breakdown, integrity check summary, audit log, and plain-language glossary.
+Manually combining them is slow and error-prone. Worse, silently discarding questionable rows or changing source files can make an investigation difficult to audit.
+
+## 2. Our approach
+
+CaseChronicle gives investigators one guided workspace to:
+
+1. **Collect** multiple evidence exports in common structured formats.
+2. **Preserve** each uploaded file in its original byte form and calculate a SHA-256 fingerprint.
+3. **Normalize** timestamps into a common chronological reference without overwriting the original timestamp.
+4. **Review** uncertain or malformed records instead of silently dropping them.
+5. **Reconstruct** a unified timeline across sources.
+6. **Explore** relationships and deterministic patterns as leads for human review.
+7. **Document** decisions, integrity checks, and findings in an exportable PDF report.
+
+The guiding principle is simple: **make the records easier to understand without making stronger claims than the records support.**
 
 ---
 
-## Architecture Overview
+## 3. Try the live demo
+
+**No account or sign-in is required.** Open the application and select **Try the Demo**. The demo uses fictional, committed sample evidence and the same upload, Quick Import, and analysis pipeline used by a normal investigation.
+
+- **Live app:** https://casechronicle-frontend.onrender.com/
+- **API health:** https://casechronicle.onrender.com/api/v1/health
+- **Interactive API docs:** https://casechronicle.onrender.com/docs
+
+### A suggested 3–5 minute judge walkthrough
+
+| Step | Where to go | What to look for |
+|---|---|---|
+| 1 | Landing page → **Try the Demo** | A sample investigation is prepared and opened automatically. |
+| 2 | Investigation overview | See the imported evidence, event counts, findings, and investigation context. |
+| 3 | **Timeline** | Explore chronological activity across multiple sources; switch time display and use filters. |
+| 4 | **Records Needing Attention** | Inspect missing, invalid, ambiguous, or malformed records that were retained for review. |
+| 5 | **Connections / Graph** | Follow shared identifiers such as accounts, IP addresses, and devices across records. |
+| 6 | **Insights / Findings** | Review the deterministic R1–R8 rule observations and their supporting events. |
+| 7 | **Key Events / Bookmarks** | Save important events with investigator notes. |
+| 8 | **Reports** | Generate a PDF that documents the evidence, assumptions, findings, and review trail. |
+
+**What the sample demonstrates:** four evidence files, multiple input formats, timezone and Unix timestamp handling, cross-source relationships, duplicate candidates, records needing attention, and all eight configurable pattern rules.
+
+The demo loader reuses an existing processed fictional sample investigation when available. It does not need to recreate the sample on every visit.
+
+---
+
+## 4. Core capabilities
+
+### 4.1 Guided investigation for both new and experienced users
+
+- **Simple / Expert modes:** choose a beginner-friendly explanation level or a more information-dense workflow.
+- **Quick Import:** upload multiple files together and map likely fields with confidence-aware suggestions.
+- **Focused clarification:** ask for investigator input only when important information cannot be safely inferred, such as a timestamp column, source timezone, or Unix epoch unit.
+- **Visible assumptions:** automatic mappings and confirmed import assumptions are shown to the investigator and recorded for later review.
+- **Onboarding:** walkthrough tour, step progress, glossary definitions, contextual tooltips, and “What am I looking at?” guidance.
+
+### 4.2 Evidence intake and preservation
+
+Supported formats:
+
+| Format | Handling |
+|---|---|
+| CSV | Comma-delimited tabular records |
+| Semicolon CSV | Semicolon-delimited tabular records |
+| TSV | Tab-separated records |
+| JSON | Arrays/objects, including nested objects flattened into dotted field names |
+| JSONL | One JSON record per line |
+
+Evidence safeguards:
+
+- Original uploaded bytes are stored without rewriting the source file.
+- A SHA-256 hash is calculated from the uploaded bytes before parsing.
+- Each evidence item is associated with its investigation and source metadata.
+- Investigators can re-hash stored evidence to check whether the stored copy still matches the recorded fingerprint.
+- Integrity outcomes are explicit: **OK**, **MISMATCH**, or **MISSING**.
+- Verification activity is written to the audit log.
+
+> A matching SHA-256 hash supports the claim that the stored copy matches the bytes originally hashed by this application. It does not independently prove who created the file, when it existed outside the application, or that it is legally authentic.
+
+### 4.3 Timestamp normalization without erasing source context
+
+CaseChronicle handles:
+
+- ISO 8601 timestamps and explicit UTC offsets
+- Common date/time representations
+- Naive timestamps when the investigator confirms the source timezone
+- Unix epoch timestamps when seconds versus milliseconds are established
+- Explicit investigator-supplied clock offset corrections
+- Daylight-saving-time ambiguous or nonexistent local times
+
+The application keeps the **raw timestamp** alongside the normalized timestamp. Uncertain values are not silently guessed into the timeline. They are surfaced for attention or confirmation.
+
+### 4.4 One chronological timeline across evidence sources
+
+The timeline brings valid events into chronological order and supports:
+
+- Filtering and inspecting events
+- UTC and case-local time display
+- Source-aware event context
+- Cross-source indicators
+- Long quiet-gap markers
+- Direct access to the original source record
+- A disclosed server-side 5,000-event cap in the visual overview, with truncation indicated rather than hidden
+
+Selecting an event can open its raw-record inspection view, allowing the investigator to compare the normalized interpretation with the original fields.
+
+### 4.5 Visual exploration of relationships
+
+**Swimlane timeline**
+- Groups activity by User/Account, IP Address, Device, or Source File.
+- Helps compare activity across entities and sources.
+- Shows quiet periods and cross-source activity.
+
+**Connection graph**
+- Builds a deterministic relationship view from recorded Entity and EventEntity links.
+- Organizes relationships into a readable Users → IPs → Devices/Transactions layout.
+- Starts with a bounded set of nodes and supports expanding the view.
+- Includes a clear reminder that a shared identifier is not proof of a shared human identity.
+
+**Activity heatmap and story**
+- Displays activity intensity by date and UTC hour.
+- Creates rule-based narrative summaries using event sequences and session gaps.
+- Links narrative statements back to the underlying event IDs.
+- Does not use generative AI to invent explanations.
+
+### 4.6 Deterministic pattern detection — rules R1 to R8
+
+CaseChronicle runs transparent, configurable rules over the normalized records. These rules surface patterns for investigator review; they do not make accusations or determine intent.
+
+| Rule | Observation | Default trigger described by the implementation |
+|---|---|---|
+| **R1** | Many addresses | 3 or more distinct IP addresses within 30 minutes |
+| **R2** | Shared device | 2 or more accounts associated with one device within 30 minutes |
+| **R3** | Transaction without login | Transaction activity with no matching login in the preceding 4 hours |
+| **R4** | Activity after logout | Activity observed after a logout event |
+| **R5** | Activity burst | 8 or more events within 5 minutes |
+| **R6** | Quiet gap | A pause of 2 hours or more |
+| **R7** | Outside working hours | Activity outside investigator-configured working hours in the case timezone |
+| **R8** | Access then download | Access followed by download within 15 minutes |
+
+Investigators can:
+
+- Adjust supported rule settings per case.
+- Review findings and supporting events.
+- Mark a finding as **open**, **verified**, **needs follow-up**, or **dismissed**.
+- Add review notes.
+- Re-run analysis without losing investigator review status and notes.
+
+### 4.7 Data quality, duplicates, and source inspection
+
+- **Records Needing Attention:** missing, invalid, ambiguous timestamps and malformed rows remain visible for review.
+- **Duplicate candidates:** potential duplicates are identified using normalized UTC timestamp, event type, and core identifiers.
+- **No automatic deletion:** duplicate candidates are flagged, not removed.
+- **Raw record inspection:** inspect the original source fields for a timeline event.
+- **Auditability:** important import assumptions, review actions, and integrity checks are recorded.
+
+### 4.8 Investigator tools and reporting
+
+- Bookmark important events and attach investigator notes.
+- Filter for cross-source activity, rule-flagged events, bookmarks, and duplicate candidates.
+- Export filtered timeline data as CSV or JSON.
+- Generate full or short PDF reports.
+
+PDF reports can include:
+
+- Investigation cover details and table of contents
+- Executive summary and overview metrics
+- Activity-by-hour chart
+- Evidence inventory and SHA-256 fingerprints
+- Import methodology and confirmed assumptions
+- Timeline and correlation observations
+- Duplicate candidates
+- Findings, review statuses, and investigator notes
+- Data-quality and quarantined-record breakdown
+- Evidence integrity verification summary
+- Audit log and plain-language glossary
+
+---
+
+## 5. How the system works
+
+### End-to-end workflow
 
 ```text
-+-------------------------------------------------------------------------+
-|                    React + TypeScript + Vite Frontend                   |
-|  Landing | Dashboard | Cases | Workspace (Overview, Quick Import, Map,  |
-|  Timeline + SVG Swimlane/Graph/Heatmap, Key Events, Insights, Reports)  |
-+------------------------------------+------------------------------------+
-                                     | Axios (/api/v1 JSON + Blob)
-+------------------------------------v------------------------------------+
-|                         FastAPI Backend (/api/v1)                       |
-|  Routes: cases, evidence, quick_import, timeline, visuals, analysis,    |
-|          tools (bookmarks/verify/export), reports, health               |
-|  Services: parsing | mapping | timestamp | quick_import | demo |        |
-|            timeline | visuals | analysis + rules(R1-R8) | tools | pdf   |
-+------------------+-----------------------------------+------------------+
-                   | SQLAlchemy 2.x + Alembic          | Private FS
-+------------------v------------------+      +---------v------------------+
-|   SQLite (dev) / PostgreSQL-ready   |      |  backend/uploads/<case>/   |
-| Cases, Evidence, Mappings, Events,  |      |  Immutable Raw File Bytes  |
-| Entities, Findings, Bookmarks, Audit|      |  (SHA-256 Verified)        |
-+-------------------------------------+      +----------------------------+
+Evidence files
+(CSV / TSV / JSON / JSONL)
+        |
+        v
+Upload + preserve original bytes
+        |
+        +----> SHA-256 fingerprint
+        |
+        v
+Quick Import
+  - detect format and fields
+  - map columns
+  - confirm timezone / epoch unit when needed
+        |
+        v
+Parse and normalize
+  - retain raw values
+  - normalize valid timestamps
+  - retain problematic rows for review
+        |
+        v
+Unified event store
+        |
+        +----> Chronological timeline
+        +----> Entity relationships and graph
+        +----> Activity heatmap and story
+        +----> Duplicate candidates
+        +----> R1-R8 deterministic findings
+        |
+        v
+Human review, bookmarks, audit trail
+        |
+        v
+CSV / JSON exports + PDF report
 ```
+
+### Architecture
+
+```text
++---------------------------------------------------------------+
+|                  React + TypeScript + Vite                    |
+| Landing | Dashboard | Cases | Investigation Workspace         |
+| Quick Import | Timeline | Graph | Findings | Reports          |
++-------------------------------+-------------------------------+
+                                |
+                         Axios / JSON / Blob
+                                |
++-------------------------------v-------------------------------+
+|                       FastAPI REST API                        |
+| Cases | Evidence | Quick Import | Timeline | Visuals           |
+| Analysis | Rules | Bookmarks | Integrity | Exports | Reports   |
++----------------------+----------------------+-----------------+
+                       |                      |
+              SQLAlchemy 2.x + Alembic       Evidence storage
+                       |                      |
++----------------------v------+     +---------v-----------------+
+| SQLite (local development)  |     | Original uploaded bytes   |
+| PostgreSQL (deployment)     |     | Per-evidence storage      |
+| Cases, evidence, events,    |     | SHA-256 verification      |
+| entities, findings, audit   |     +---------------------------+
++-----------------------------+
+```
+
+### Technology stack
+
+| Layer | Technology | Responsibility |
+|---|---|---|
+| Frontend | React, TypeScript, Vite | Investigation interface and interactive views |
+| Styling / UI | Tailwind CSS and reusable React components | Responsive layout and consistent UI |
+| Backend | Python, FastAPI, Pydantic | REST API, validation, and application workflows |
+| Persistence | SQLAlchemy 2.x, Alembic | ORM models and schema migrations |
+| Database | SQLite / PostgreSQL | Investigation and analysis records |
+| Timeline / parsing | Python parsing and timestamp utilities | Multi-format ingestion and normalization |
+| PDF reporting | ReportLab | Downloadable investigation reports |
+| Testing | Pytest, HTTPX, TypeScript compiler, Vite build | Backend and frontend verification |
+| Deployment | Render; PostgreSQL-compatible hosted database | Public app and API hosting |
 
 ---
 
-## Quick Start (Windows PowerShell)
+## 6. Main data concepts
 
-### One-Command Launch
+| Concept | Meaning |
+|---|---|
+| **Investigation Case** | A workspace that groups evidence and all derived investigation records. |
+| **Evidence File** | An uploaded source file with metadata, storage reference, and integrity hash. |
+| **Field Mapping** | The investigator-confirmed relationship between source columns and normalized event fields. |
+| **Event** | A parsed activity record linked to its source evidence and original record position. |
+| **Entity** | An observed identifier such as an account, IP address, device, or transaction reference. |
+| **EventEntity** | The link between an event and an entity observed in that event. |
+| **Finding** | A deterministic rule observation with supporting context and investigator review state. |
+| **Event Bookmark** | An investigator-selected event with optional notes. |
+| **Audit Log** | A record of relevant actions and assumptions made during the investigation. |
+
+---
+
+## 7. API surface
+
+The backend exposes a versioned REST API under `/api/v1`. The interactive Swagger UI is available at [/docs](https://casechronicle.onrender.com/docs).
+
+| Area | Representative endpoint | Purpose |
+|---|---|---|
+| Health | `GET /api/v1/health` | Service and database health |
+| Cases | `GET/POST /api/v1/cases` | Create and list investigations |
+| Case details | `GET/PATCH/DELETE /api/v1/cases/{case_id}` | Read, update, and archive a case |
+| Evidence | `POST /api/v1/cases/{case_id}/evidence` | Upload source evidence |
+| Quick Import | `POST /api/v1/cases/{case_id}/quick-import` | Map, validate, and import evidence |
+| Timeline | `GET /api/v1/cases/{case_id}/timeline` | Query normalized events |
+| Visuals | `GET /api/v1/cases/{case_id}/timeline/overview` | Timeline overview data |
+| Connections | `GET /api/v1/cases/{case_id}/graph` | Entity relationship graph data |
+| Story | `GET /api/v1/cases/{case_id}/story` | Heatmap and deterministic narrative |
+| Analysis | `POST /api/v1/cases/{case_id}/analyze` | Run deterministic analysis |
+| Findings | `GET /api/v1/cases/{case_id}/findings` | Review detected patterns |
+| Integrity | `POST /api/v1/cases/{case_id}/evidence/verify` | Re-hash stored evidence |
+| Bookmarks | `/api/v1/cases/{case_id}/bookmarks` | Save and manage key events |
+| Reports | `GET /api/v1/cases/{case_id}/report` | Generate a PDF report |
+
+The exact request and response schemas are documented in Swagger.
+
+---
+
+## 8. Run locally (Windows PowerShell)
+
+### Prerequisites
+
+- Python 3.11 or newer
+- Node.js and npm
+- Git
+
+### Recommended: one-command launch
 
 From the repository root:
 
@@ -89,20 +346,22 @@ From the repository root:
 .\run.ps1
 ```
 
-This checks Python `.venv` and Node/npm dependencies, creates missing `.env` files from `.env.example` (without overwriting existing `.env` files), applies Alembic migrations (`alembic upgrade head`), and launches both servers:
-- **App URL:** `http://127.0.0.1:5173`
-- **Swagger API Docs:** `http://127.0.0.1:8000/docs`
-- **Health Endpoint:** `http://127.0.0.1:8000/api/v1/health`
+The launcher checks the local environment, creates missing environment files from examples without overwriting existing ones, applies database migrations, and starts the backend and frontend.
 
-To run prerequisite & database migration checks only without starting servers:
+- Frontend: http://127.0.0.1:5173
+- Backend: http://127.0.0.1:8000
+- Swagger: http://127.0.0.1:8000/docs
+
+To run prerequisite and migration checks without starting the servers:
 
 ```powershell
 .\run.ps1 -CheckOnly
 ```
 
-### Manual Setup (Backend + Frontend)
+### Manual setup
 
-**Backend (`127.0.0.1:8000`):**
+**Backend**
+
 ```powershell
 cd backend
 python -m venv .venv
@@ -113,7 +372,8 @@ alembic upgrade head
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-**Frontend (`127.0.0.1:5173`):**
+**Frontend** — open a second terminal:
+
 ```powershell
 cd frontend
 npm install
@@ -121,50 +381,140 @@ Copy-Item .env.example .env
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
----
-
-## Fictional Demo Datasets (`demo-evidence/`)
-
-All committed demo datasets contain strictly fictional accounts and documentation-only IP addresses (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`):
-
-- **One-Click Demo (`story_*` 4-file multi-format scenario):**
-  - `demo-evidence/story_auth_sessions.csv` — ISO+offset authentication logs triggering `R1`, `R2`, `R4`, `R5`, `R6`, `R7`.
-  - `demo-evidence/story_file_activity_naive.csv` — Naive local IST timestamps triggering Quick Import timezone confirmation, `R8`, plus 1 missing and 1 invalid timestamp quarantined for review.
-  - `demo-evidence/story_unix_transactions.csv` — Unix epoch seconds triggering unit confirmation, `R3`, and a cross-file duplicate candidate.
-  - `demo-evidence/story_network_proxy.jsonl` — Nested JSONL proxy records plus 1 malformed line quarantined for review.
-  - Combined outcome via `POST /api/v1/demo/load`: **4 files**, **23 usable timeline events**, **3 quarantined records needing attention**, cross-source entities, duplicate candidate grouping, and all **8 rules (`R1`–`R8`)** triggered.
-- **Additional Reference Fixtures:**
-  - `demo-evidence/casechronicle_full_demo.json` — 18 records (`16` usable, `2` needing attention: `FULL016` missing timestamp, `FULL017` invalid timestamp).
-  - `demo-evidence/login_activity.csv`, `demo-evidence/network_activity.json`, `demo-evidence/quality_test.csv` — 20 records total (`18` usable, `2` needing attention).
+If you use a hosted database or external storage, configure the corresponding environment variables in your local environment. Never commit real credentials or secret keys.
 
 ---
 
-## Verification, CI & Synthetic Scale Utilities
+## 9. Demo evidence
 
-- **Automated Backend Suite (`45` tests):**
-  ```powershell
-  cd backend
-  .\.venv\Scripts\pytest.exe -v
-  ```
-- **Frontend TypeScript Check & Production Build:**
-  ```powershell
-  cd frontend
-  npx tsc -b
-  npm run build
-  ```
-- **GitHub Actions CI:** Configured in `.github/workflows/ci.yml` to run backend `pytest -v` and frontend `npx tsc -b` + `npm run build`.
-- **Controlled Demo Tamper Drill (`scripts/tamper_demo.py`):** Safely simulates file modification on the fictional demo case with `.demo_bak` backup/restore so investigators can verify `POST /api/v1/cases/{case_id}/evidence/verify` mismatch detection and PDF disclosure without touching user cases.
-- **50,000-Record Isolated Scale Check (`scripts/generate_large_dataset.py`):**
-  ```powershell
-  backend\.venv\Scripts\python.exe scripts\generate_large_dataset.py --benchmark
-  ```
-  Generates a 50,000-row CSV (`4.08 MB`, under the 10 MB upload limit) in an isolated temp directory and verifies upload parsing, Quick Import, paginated `/timeline` queries, and the `/timeline/overview` 5,000-event cap (`is_truncated=True`) without modifying `backend/casechronicle.db`.
+All committed sample records are fictional. The sample uses documentation-only IP ranges such as `192.0.2.x`, `198.51.100.x`, and `203.0.113.x`.
+
+### Main one-click scenario
+
+| File | What it demonstrates |
+|---|---|
+| `story_auth_sessions.csv` | Authentication activity with explicit timezone offsets |
+| `story_file_activity_naive.csv` | Naive local timestamps, timezone confirmation, and records needing attention |
+| `story_unix_transactions.csv` | Unix epoch seconds and cross-file duplicate candidates |
+| `story_network_proxy.jsonl` | Nested JSONL proxy records and malformed-line handling |
+
+The combined scenario is designed to demonstrate:
+
+- 4 evidence files in multiple formats
+- 23 usable timeline events
+- 3 records needing attention
+- Cross-source entities and relationships
+- Duplicate candidate grouping
+- All 8 pattern rules (R1–R8)
+
+Additional fixtures:
+
+- `casechronicle_full_demo.json`
+- `login_activity.csv`
+- `network_activity.json`
+- `quality_test.csv`
 
 ---
 
-## Evidence Integrity Principles & Prototype Limitations
+## 10. Testing and engineering checks
 
-- **No silent drops:** Unparseable lines and missing/invalid/ambiguous timestamps remain preserved in **Records Needing Attention**.
-- **Byte preservation & hashes:** Original bytes are never altered; SHA-256 verifies stored file integrity inside CaseChronicle and does **not** prove external legal authenticity or chain of custody.
-- **Epistemic honesty:** Exact identifier matches are correlation leads, **not** proof of shared human identity or intent; pattern rules (`R1`–`R8`) surface observations to review, **not** proof of wrongdoing.
-- **Prototype scope:** Uses local SQLite by default and does not include multi-user authentication, RBAC, or external RFC 3161 trusted timestamping authorities.
+### Backend tests
+
+```powershell
+cd backend
+.\.venv\Scripts\pytest.exe -v
+```
+
+### Frontend type check and production build
+
+```powershell
+cd frontend
+npx tsc -b
+npm run build
+```
+
+### Continuous integration
+
+GitHub Actions is configured in `.github/workflows/ci.yml` to run the backend test suite and frontend type/build checks.
+
+### Controlled integrity demonstration
+
+`scripts/tamper_demo.py` provides a controlled tamper-verification drill for the fictional demo case. It uses a backup/restore workflow so the demonstration does not intentionally modify a user's investigation.
+
+### Synthetic scale check
+
+`scripts/generate_large_dataset.py` can generate a 50,000-row synthetic CSV in an isolated temporary workspace and exercise parsing, Quick Import, timeline queries, and the disclosed visual overview cap.
+
+```powershell
+python scripts\generate_large_dataset.py --benchmark
+```
+
+The scale utility is a local engineering check, not a claim of production throughput or a formal performance benchmark.
+
+---
+
+## 11. Design principles and limitations
+
+### What CaseChronicle is designed to do
+
+- Preserve the source bytes used for an investigation.
+- Make timestamp transformations and import assumptions visible.
+- Keep problematic records available for human review.
+- Make findings traceable to underlying events.
+- Distinguish observed patterns from conclusions.
+- Provide an audit-oriented report of the investigation workflow.
+
+### What CaseChronicle does not claim
+
+- A shared IP address or device does **not** prove a shared human identity.
+- A rule trigger is **not** proof of malicious activity, guilt, or intent.
+- A duplicate candidate is **not** automatically deleted or treated as confirmed duplication.
+- A SHA-256 match is **not** an external trusted timestamp or proof of legal chain of custody.
+- The generated story is deterministic and rule-based, not an AI-generated factual conclusion.
+
+### Prototype and security scope
+
+This is a hackathon prototype intended for demonstration with fictional or non-sensitive data. **Authentication, multi-user access control, and role-based permissions are not implemented.** The public demo is therefore open to anyone who can access the application. Do not upload confidential, personal, or operationally sensitive records to the hosted demo.
+
+The prototype does not replace a certified forensic acquisition process, independent evidence custody controls, or professional legal/forensic review.
+
+---
+
+## 12. Repository structure
+
+```text
+casechronicle/
+├── backend/
+│   ├── app/
+│   │   ├── api/v1/routes/       # FastAPI route handlers
+│   │   ├── core/                # Configuration and database setup
+│   │   ├── models/              # SQLAlchemy data models
+│   │   ├── schemas/             # Pydantic request/response schemas
+│   │   └── services/            # Import, timeline, analysis, storage, reports
+│   ├── alembic/                 # Database migrations
+│   └── tests/                   # Backend regression tests
+├── frontend/
+│   └── src/
+│       ├── components/          # Reusable UI components
+│       ├── layouts/             # Application layout
+│       ├── pages/               # Landing, dashboard, cases, workspace
+│       ├── services/             # API clients
+│       └── types/               # TypeScript domain types
+├── demo-evidence/               # Fictional sample datasets
+├── scripts/                     # Demo and scale utilities
+├── .github/workflows/           # CI configuration
+├── DECISIONS.md                 # Architecture and implementation decisions
+├── PLAN.md                      # Project plan
+├── run.ps1                      # Local setup and launch
+└── README.md
+```
+
+---
+
+## 13. Why this approach matters
+
+Digital investigations need more than a visually appealing timeline. They need a way to understand where each event came from, what transformations were applied, which records could not be interpreted safely, and why a pattern was flagged.
+
+CaseChronicle brings those pieces into one workflow: **preserved inputs, transparent normalization, traceable events, explainable rules, human review, and documented outputs.**
+
+**The goal is not to decide what happened on behalf of an investigator. The goal is to help an investigator see the available evidence clearly enough to ask better questions.**
