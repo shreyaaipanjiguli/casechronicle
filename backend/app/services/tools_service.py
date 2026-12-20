@@ -19,6 +19,8 @@ from app.schemas.investigator_tools import (
 )
 from app.services.audit_service import record_audit_log
 from app.services.case_service import get_case_or_404
+from app.core.config import get_settings
+from app.services.evidence_storage import read_evidence_bytes
 from app.utils.hashing import compute_sha256_bytes
 
 
@@ -156,8 +158,9 @@ def verify_case_evidence_files(db: Session, case_id: uuid.UUID) -> EvidenceVerif
     missing_count = 0
 
     for ef in evidence_files:
-        path = Path(ef.stored_path)
-        if not path.is_file():
+        try:
+            preserved_bytes = read_evidence_bytes(ef.stored_path, get_settings())
+        except FileNotFoundError:
             missing_count += 1
             results.append(
                 EvidenceVerifyFileItem(
@@ -166,12 +169,12 @@ def verify_case_evidence_files(db: Session, case_id: uuid.UUID) -> EvidenceVerif
                     expected_sha256=ef.sha256_hash,
                     actual_sha256=None,
                     status="MISSING",
-                    detail="Stored file could not be found on disk.",
+                    detail="Stored evidence object could not be found.",
                 )
             )
             continue
 
-        actual_hash = compute_sha256_bytes(path.read_bytes())
+        actual_hash = compute_sha256_bytes(preserved_bytes)
         if actual_hash == ef.sha256_hash:
             ok_count += 1
             results.append(

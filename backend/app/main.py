@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
-from app.core.database import init_db
+from app.core.database import build_engine, init_db
 from app.core.exceptions import register_exception_handlers
 
 
@@ -18,9 +18,16 @@ def create_application(custom_settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        """Initialize required directories and database schema on startup."""
+        """Initialize required directories and optionally create the database schema."""
         settings.upload_dir.mkdir(parents=True, exist_ok=True)
-        init_db()
+
+        if settings.auto_create_db:
+            startup_engine = build_engine(settings.database_url)
+            try:
+                init_db(startup_engine)
+            finally:
+                startup_engine.dispose()
+
         yield
 
     app = FastAPI(

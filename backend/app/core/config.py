@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     environment: str = "development"
     debug: bool = True
+    auto_create_db: bool = True
+    storage_backend: str = "local"
+    r2_endpoint_url: str = ""
+    r2_bucket_name: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
     api_v1_prefix: str = "/api/v1"
 
     host: str = "127.0.0.1"

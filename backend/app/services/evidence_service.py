@@ -29,6 +29,13 @@ from app.schemas.evidence import (
     ValidationSummaryResponse,
 )
 from app.services.audit_service import record_audit_log
+from app.services.evidence_storage import (
+    delete_evidence_object,
+    make_r2_location,
+    read_evidence_bytes,
+    write_evidence_bytes,
+)
+from app.core.config import get_settings
 from app.services.case_service import get_case_or_404
 from app.services.mapping_service import (
     detect_field_suggestions,
@@ -51,7 +58,7 @@ class _PreparedUpload:
     mime_type: str | None
     raw_bytes: bytes
     sha256_hash: str
-    stored_path: Path
+    stored_path: str
     parsed: ParsedEvidenceResult
     suggestions: dict[str, dict[str, Any]]
 
@@ -174,12 +181,21 @@ async def upload_evidence_files(
             )
 
         evidence_id = uuid.uuid4()
-        stored_path = _safe_resolve_storage_path(
-            upload_dir=settings.upload_dir,
-            case_id=case.id,
-            evidence_id=evidence_id,
-            ext=ext,
-        )
+        if settings.storage_backend.lower() == "r2":
+            stored_path = make_r2_location(
+                f"evidence/{case.id}/{evidence_id}{ext}"
+            )
+        elif settings.storage_backend.lower() == "local":
+            stored_path = str(_safe_resolve_storage_path(
+                upload_dir=settings.upload_dir,
+                case_id=case.id,
+                evidence_id=evidence_id,
+                ext=ext,
+            ))
+        else:
+            raise RuntimeError(
+                f"Unsupported evidence storage backend: {settings.storage_backend}"
+            )
         suggestions = detect_field_suggestions(parsed.headers)
 
         prepared.append(
@@ -196,13 +212,12 @@ async def upload_evidence_files(
             )
         )
 
-    written_paths: list[Path] = []
+    written_locations: list[str] = []
     created_records: list[EvidenceFile] = []
     try:
         for item in prepared:
-            item.stored_path.parent.mkdir(parents=True, exist_ok=True)
-            item.stored_path.write_bytes(item.raw_bytes)
-            written_paths.append(item.stored_path)
+            write_evidence_bytes(item.stored_path, item.raw_bytes, settings)
+            written_locations.append(item.stored_path)
 
             evidence_row = EvidenceFile(
                 id=item.evidence_id,
@@ -253,8 +268,12 @@ async def upload_evidence_files(
             db.refresh(row)
     except Exception:
         db.rollback()
-        for path in written_paths:
-            path.unlink(missing_ok=True)
+        for location in written_locations:
+            try:
+                delete_evidence_object(location, settings)
+            except Exception:
+                # Preserve the original transaction error; orphan cleanup can be retried.
+                pass
         raise
 
     return EvidenceUploadResponse(
@@ -293,14 +312,14 @@ def get_evidence_detail(db: Session, evidence_id: uuid.UUID) -> EvidenceFileResp
 
 
 def _load_and_parse_preserved_evidence(evidence: EvidenceFile) -> ParsedEvidenceResult:
-    """Read preserved raw bytes from disk without mutating the file and parse them."""
-    path = Path(evidence.stored_path)
-    if not path.is_file():
+    """Read preserved original bytes from local storage or private object storage."""
+    try:
+        raw_bytes = read_evidence_bytes(evidence.stored_path, get_settings())
+    except FileNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Preserved evidence file for '{evidence.original_filename}' is missing on disk.",
-        )
-    raw_bytes = path.read_bytes()
+            detail=f"Preserved evidence file for '{evidence.original_filename}' is missing.",
+        ) from exc
     return parse_evidence_bytes(raw_bytes, file_format=evidence.file_format)
 
 

@@ -31,6 +31,8 @@ from app.schemas.timeline import (
     TimelineResponse,
 )
 from app.services.case_service import get_case_or_404
+from app.core.config import get_settings
+from app.services.evidence_storage import read_evidence_bytes
 from app.services.parsing_service import parse_evidence_bytes
 from app.utils.hashing import compute_sha256_bytes
 
@@ -375,12 +377,15 @@ def get_event_raw_source(
         db, event_id=event_id, case_id=case_id
     )
 
-    stored_path = Path(evidence_obj.stored_path)
     raw_record: dict[str, Any] | None = None
     verification = "immutable_snapshot_fallback"
 
-    if stored_path.is_file():
-        raw_bytes = stored_path.read_bytes()
+    try:
+        raw_bytes = read_evidence_bytes(evidence_obj.stored_path, get_settings())
+    except FileNotFoundError:
+        raw_bytes = None
+
+    if raw_bytes is not None:
         disk_sha = compute_sha256_bytes(raw_bytes)
         if disk_sha != evidence_obj.sha256_hash:
             raise HTTPException(
