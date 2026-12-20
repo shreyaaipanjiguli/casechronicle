@@ -28,92 +28,52 @@ The deployed application includes a guided landing page and a sample investigati
 
 The sample investigation currently demonstrates four evidence files and 23 organized timeline events, with three records surfaced for additional review. All sample records are fictional.
 
-## Judge quick-start: run the complete sample investigation
+## Demonstration Environment
 
-The fastest way to evaluate the full workflow is to import the **four-file story dataset** into a new investigation. This lets you see the product from evidence intake through analysis and reporting, rather than only viewing the preloaded case.
+CaseChronicle provides two complementary ways to evaluate the application:
 
-### Option A — Explore the preloaded investigation
+- **Hosted demonstration:** The [live application](https://casechronicle-frontend.onrender.com/) includes a preloaded investigation for immediate exploration of the workspace, processed evidence, chronological timeline, analytical findings, entity relationships, review workflow, and report generation.
+- **Reproducible evidence dataset:** The repository includes a coordinated, fictional four-file dataset that exercises the evidence-ingestion and investigation pipeline from initial upload through analysis and reporting.
 
-1. Open the [live application](https://casechronicle-frontend.onrender.com/).
-2. Select **Try the Demo**.
-3. Use the workspace navigation to inspect **Overview**, **Uploaded Files**, **Timeline**, **Connections / Insights**, **Key Events**, **Records to Review**, and **Reports**.
-4. Open individual events and findings to inspect their source context, supporting details, and review state.
-5. Visit **Reports** to generate and download a PDF report.
+### Sample Evidence Dataset
 
-The preloaded investigation is already populated. Its workflow indicator may therefore highlight a later stage; this is expected and does not mean earlier features are unavailable.
+The files below are designed to be imported together into a separate investigation. They represent different digital evidence sources and intentionally include both valid and problematic records.
 
-### Option B — Upload the sample files yourself (recommended for hands-on judging)
+| Evidence file | Format | Coverage |
+|---|---|---|
+| [story_auth_sessions.csv](https://raw.githubusercontent.com/shreyaaipanjiguli/casechronicle/main/demo-evidence/story_auth_sessions.csv) | CSV | Authentication events, multiple IP addresses, shared-device activity, login/logout sequences, activity bursts, and after-hours access |
+| [story_file_activity_naive.csv](https://raw.githubusercontent.com/shreyaaipanjiguli/casechronicle/main/demo-evidence/story_file_activity_naive.csv) | CSV | File access and download activity, timezone-naive timestamps, missing timestamps, and invalid timestamp values |
+| [story_unix_transactions.csv](https://raw.githubusercontent.com/shreyaaipanjiguli/casechronicle/main/demo-evidence/story_unix_transactions.csv) | CSV | Unix epoch timestamps, transaction events, and cross-source duplicate candidates |
+| [story_network_proxy.jsonl](https://raw.githubusercontent.com/shreyaaipanjiguli/casechronicle/main/demo-evidence/story_network_proxy.jsonl) | JSONL | Nested network records, cross-source corroboration, and malformed-line handling |
 
-**Step 1 — Download the complete sample pack**
+**Dataset characteristics**
 
-Download all four files below. They are designed to be used together in one new investigation.
+- Multiple evidence formats and independently structured source records.
+- Explicit-offset and timezone-naive timestamps, alongside Unix epoch values.
+- Cross-source activity that can be normalized into a unified chronological timeline.
+- Shared users, IP addresses, and devices that support entity correlation.
+- Event patterns intended to exercise deterministic analytical rules R1–R8.
+- Missing, invalid, and malformed records to demonstrate data-quality handling.
+- Potential duplicate records that remain reviewable rather than being silently discarded.
 
-| File | What it demonstrates |
+For timezone-naive timestamps in `story_file_activity_naive.csv`, the intended source timezone is `Asia/Kolkata`. The epoch values in `story_unix_transactions.csv` are Unix seconds.
+
+### Feature Coverage
+
+The hosted application and sample dataset together demonstrate the following product capabilities:
+
+| Capability | Demonstrated functionality |
 |---|---|
-| [story_auth_sessions.csv](https://raw.githubusercontent.com/shreyaaipanjiguli/casechronicle/main/demo-evidence/story_auth_sessions.csv) | Authentication activity, explicit timezone offsets, multiple IP addresses, shared device, logout, activity burst, and after-hours activity |
-| [story_file_activity_naive.csv](https://raw.githubusercontent.com/shreyaaipanjiguli/casechronicle/main/demo-evidence/story_file_activity_naive.csv) | File access and download sequence, timezone-naive timestamps, a missing timestamp, and an invalid timestamp |
-| [story_unix_transactions.csv](https://raw.githubusercontent.com/shreyaaipanjiguli/casechronicle/main/demo-evidence/story_unix_transactions.csv) | Unix epoch timestamps, transaction activity, and a cross-source duplicate candidate |
-| [story_network_proxy.jsonl](https://raw.githubusercontent.com/shreyaaipanjiguli/casechronicle/main/demo-evidence/story_network_proxy.jsonl) | JSON Lines input, nested JSON fields, cross-source network corroboration, and a malformed line |
+| Evidence preservation | Original-file retention, SHA-256 fingerprints, and integrity verification |
+| Evidence ingestion | CSV, TSV, JSON, and JSONL parsing with column and timestamp interpretation |
+| Data quality | Validation, invalid-record visibility, malformed input handling, and duplicate candidates |
+| Timeline reconstruction | Timestamp normalization, chronological event ordering, filtering, and source-level inspection |
+| Cross-source analysis | Entity relationships, shared identifiers, deterministic correlation rules, and findings |
+| Investigation workspace | Swimlanes, activity heatmap, event inspection, bookmarks, and investigator notes |
+| Review and traceability | Finding review states, audit history, and evidence-linked context |
+| Reporting | PDF investigation reports and structured exports |
 
-All records are fictional. The IP addresses use documentation-only ranges.
-
-**Step 2 — Create a fresh investigation**
-
-1. From the application, choose **Start New Investigation** / create a new case.
-2. Enter any suitable investigation title and description. These are sample records, so no real incident details are needed.
-3. Open the new investigation's **Uploaded Files** area.
-
-**Step 3 — Upload the four files together**
-
-1. In **Quick Import — Add Your Digital Records**, choose **Choose Files**.
-2. Select all four downloaded story files at once, or drag them into the upload area.
-3. Select **Quick Import**.
-4. CaseChronicle preserves the original uploaded bytes and calculates a SHA-256 fingerprint before processing the records.
-
-The importer accepts CSV, semicolon-delimited CSV, TSV, JSON, and JSONL files (up to 10 MB per file; up to 20 files per upload).
-
-**Step 4 — Answer the import questions**
-
-Quick Import detects columns and asks for confirmation only when an assumption is needed. For this sample pack, use these values when prompted:
-
-- **Timezone for story_file_activity_naive.csv:** **Asia/Kolkata** (the timestamps in this sample are intended as IST).
-- **Timestamp unit for story_unix_transactions.csv:** **Unix seconds**.
-- **Timestamp columns:** choose **timestamp** if the importer asks you to select one.
-- **Other files:** retain the detected ISO/text timestamp interpretation and explicit offsets.
-
-Review each prompt before confirming. The original timestamp values remain available for inspection alongside normalized UTC values.
-
-**Step 5 — Inspect the imported evidence and data-quality results**
-
-After import, inspect the evidence inventory and open the records needing attention. The sample intentionally includes a missing timestamp, an invalid timestamp, and a malformed JSONL line. These are included to demonstrate that questionable input is surfaced for review instead of silently treated as a valid event.
-
-**Step 6 — Build and explore the investigation**
-
-Use the workspace navigation to inspect the following capabilities:
-
-| Workspace area | What to try |
-|---|---|
-| **Overview** | Review case metrics, evidence status, and workflow progress. |
-| **Uploaded Files** | Inspect uploaded evidence, file metadata, import status, and original-file integrity information. |
-| **Timeline** | Search and filter normalized events, switch time display, inspect source records, and compare activity across sources. |
-| **Connections / Insights** | Run the deterministic analysis, inspect shared users, IP addresses, devices, and other entity relationships; explore the connection graph, swimlanes, heatmap, and activity narrative where available. |
-| **Records to Review** | Inspect invalid or incomplete records and potential duplicate candidates. Do not assume a flagged duplicate should be deleted. |
-| **Key Events** | Bookmark important events and add investigator notes. |
-| **Reports** | Generate the PDF report and inspect its evidence inventory, timeline, findings, data-quality observations, review notes, and audit information. |
-
-**Step 7 — Review findings and verify evidence**
-
-- Run the case analysis if it has not already been run.
-- Open the findings and inspect the supporting event context.
-- Change a finding's review state (for example, verified or needs follow-up) and add a note.
-- Use the evidence integrity verification action to re-hash stored files and compare them with their recorded fingerprints.
-- Generate a PDF report after review so the report reflects the investigation state.
-
-### What the combined sample is designed to exercise
-
-The four files work together to demonstrate multi-source import, timestamp normalization, timezone confirmation, Unix epoch handling, malformed and incomplete record review, cross-source correlation, duplicate candidates, quiet periods, activity bursts, after-hours activity, rule-based findings (R1–R8), evidence hashing, investigator review, audit history, and report generation.
-
-The analysis is deterministic and rule-based. Findings and shared identifiers are prompts for human review—not conclusions about intent, identity, or guilt.
+The dataset is entirely fictional and uses documentation-only IP address ranges. It contains no real personal, organizational, or investigative information. The public demonstration is intended for sample data only; confidential or sensitive records should not be uploaded.
 
 ## Core capabilities
 
