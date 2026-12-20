@@ -124,13 +124,14 @@ export async function reviewFinding(
 
 export async function downloadCasePdfReport(
   caseId: string,
-  timelineLimit = 200
+  timelineLimit = 200,
+  reportMode: "full" | "short" = "full"
 ): Promise<{ filename: string; reportId: string | null }> {
   const response = await apiClient.post<Blob>(
     `/cases/${caseId}/reports/pdf`,
     null,
     {
-      params: { timeline_limit: timelineLimit },
+      params: { timeline_limit: timelineLimit, report_mode: reportMode },
       responseType: "blob",
       timeout: 60000,
     }

@@ -14,7 +14,7 @@ import { CaseFormModal } from "../components/CaseFormModal";
 import { WorkflowIllustration } from "../components/WorkflowIllustration";
 import { extractApiError } from "../services/apiClient";
 import { createCase } from "../services/caseService";
-import { launchDemoInvestigation } from "../services/demoService";
+import { loadOneClickDemo } from "../services/demoService";
 import type { CaseCreatePayload, InvestigationCase } from "../types/case";
 
 const BENEFITS = [
@@ -93,8 +93,8 @@ export function LandingPage() {
     setDemoLoading(true);
     setDemoError(null);
     try {
-      const caseId = await launchDemoInvestigation();
-      navigate(`/cases/${caseId}?tab=files&demo=1`);
+      const res = await loadOneClickDemo(false);
+      navigate(`/cases/${res.case_id}?demo=1`);
     } catch (err) {
       setDemoError(extractApiError(err).message);
     } finally {
@@ -157,7 +157,7 @@ export function LandingPage() {
                   <Play className="h-4 w-4 text-teal-600" />
                 )}
                 <span>
-                  {demoLoading ? "Preparing Sample Files…" : "Explore Demo"}
+                  {demoLoading ? "Preparing Sample Investigation…" : "Try the Demo"}
                 </span>
               </button>
             </div>

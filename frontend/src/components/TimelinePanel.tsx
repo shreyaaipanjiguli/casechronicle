@@ -14,6 +14,7 @@ import {
   Loader2,
   LogIn,
   Search,
+  Star,
   User,
 } from "lucide-react";
 import { Card } from "./Card";
@@ -22,6 +23,11 @@ import { RawEventInspectorModal } from "./RawEventInspectorModal";
 import { StatusPill } from "./StatusPill";
 import { extractApiError } from "../services/apiClient";
 import { getCaseTimeline } from "../services/timelineService";
+import {
+  deleteBookmark,
+  downloadFilteredTimeline,
+  upsertBookmark,
+} from "../services/toolsService";
 import type {
   TimelineEventItem,
   TimelineQueryParams,
@@ -31,6 +37,7 @@ import { formatUtcTimestamp } from "../utils/formatters";
 
 interface TimelinePanelProps {
   caseId: string;
+  onBookmarksChanged?: () => Promise<void>;
 }
 
 const ACTIVITY_CATEGORIES: { id: string; label: string }[] = [
@@ -123,7 +130,7 @@ function buildShortExplanation(ev: TimelineEventItem): string {
     : `Recorded in ${ev.source_filename} (Row #${ev.record_index}).`;
 }
 
-export function TimelinePanel({ caseId }: TimelinePanelProps) {
+export function TimelinePanel({ caseId, onBookmarksChanged }: TimelinePanelProps) {
   const [query, setQuery] = useState<TimelineQueryParams>({
     order: "asc",
     page: 1,
@@ -131,6 +138,9 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
     timestamp_status: "valid",
     activity_category: "all",
     duplicate_only: false,
+    cross_source_only: false,
+    flagged_by_rule_only: false,
+    bookmarked_only: false,
   });
   const [data, setData] = useState<TimelineResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -140,6 +150,12 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
     null
   );
   const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<"csv" | "json" | null>(
+    null
+  );
+  const [togglingBookmarkId, setTogglingBookmarkId] = useState<string | null>(
+    null
+  );
 
   const loadTimeline = useCallback(async () => {
     setLoading(true);
@@ -162,28 +178,80 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
     setQuery((prev) => ({ ...prev, ...patch, page: 1 }));
   }
 
+  async function handleToggleBookmark(ev: TimelineEventItem) {
+    setTogglingBookmarkId(ev.id);
+    setError(null);
+    try {
+      if (ev.is_bookmarked) {
+        await deleteBookmark(caseId, ev.id);
+      } else {
+        await upsertBookmark(caseId, ev.id);
+      }
+      await loadTimeline();
+      if (onBookmarksChanged) await onBookmarksChanged();
+    } catch (err) {
+      setError(extractApiError(err).message);
+    } finally {
+      setTogglingBookmarkId(null);
+    }
+  }
+
+  async function handleExport(format: "csv" | "json") {
+    setExportingFormat(format);
+    setError(null);
+    try {
+      await downloadFilteredTimeline(caseId, format, query);
+    } catch (err) {
+      setError(extractApiError(err).message);
+    } finally {
+      setExportingFormat(null);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <Card
         title="Your Chronological Timeline"
         subtitle="All valid events arranged in exact time order (UTC) across your uploaded files"
         headerAction={
-          <button
-            type="button"
-            onClick={() =>
-              setQuery((prev) => ({
-                ...prev,
-                order: prev.order === "asc" ? "desc" : "asc",
-                page: 1,
-              }))
-            }
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <ArrowUpDown className="h-3.5 w-3.5 text-indigo-600" />
-            <span>
-              {query.order === "asc" ? "Oldest First" : "Newest First"}
-            </span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={exportingFormat !== null || (data?.total ?? 0) === 0}
+              onClick={() => void handleExport("csv")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5 text-teal-600" />
+              <span>{exportingFormat === "csv" ? "Exporting…" : "Export CSV"}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={exportingFormat !== null || (data?.total ?? 0) === 0}
+              onClick={() => void handleExport("json")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5 text-indigo-600" />
+              <span>{exportingFormat === "json" ? "Exporting…" : "Export JSON"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setQuery((prev) => ({
+                  ...prev,
+                  order: prev.order === "asc" ? "desc" : "asc",
+                  page: 1,
+                }))
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <ArrowUpDown className="h-3.5 w-3.5 text-indigo-600" />
+              <span>
+                {query.order === "asc" ? "Oldest First" : "Newest First"}
+              </span>
+            </button>
+          </div>
         }
       >
         {/* Friendly Activity Filter Pills & Search */}
@@ -302,6 +370,100 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
             </div>
           )}
 
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/60 pt-3">
+            <span className="text-[11px] font-semibold text-slate-500">
+              Quick filters:
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                updateFilter({
+                  activity_category:
+                    query.activity_category === "login" ? "all" : "login",
+                })
+              }
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                query.activity_category === "login"
+                  ? "bg-blue-600 text-white"
+                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              Only logins
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateFilter({
+                  activity_category:
+                    query.activity_category === "transaction"
+                      ? "all"
+                      : "transaction",
+                })
+              }
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                query.activity_category === "transaction"
+                  ? "bg-teal-600 text-white"
+                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              Only transactions
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateFilter({ cross_source_only: !query.cross_source_only })
+              }
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                query.cross_source_only
+                  ? "bg-indigo-600 text-white"
+                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              Cross-source
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateFilter({ duplicate_only: !query.duplicate_only })
+              }
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                query.duplicate_only
+                  ? "bg-amber-600 text-white"
+                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              Duplicates
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateFilter({
+                  flagged_by_rule_only: !query.flagged_by_rule_only,
+                })
+              }
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                query.flagged_by_rule_only
+                  ? "bg-rose-600 text-white"
+                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              Flagged by a rule
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateFilter({ bookmarked_only: !query.bookmarked_only })
+              }
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                query.bookmarked_only
+                  ? "bg-amber-500 text-white"
+                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              ★ Key events
+            </button>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
             <span>
               Showing <strong>{data?.items.length ?? 0}</strong> of{" "}
@@ -317,6 +479,9 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
                   timestamp_status: "valid",
                   activity_category: "all",
                   duplicate_only: false,
+                  cross_source_only: false,
+                  flagged_by_rule_only: false,
+                  bookmarked_only: false,
                 })
               }
               className="font-semibold text-indigo-600 hover:underline"
@@ -388,6 +553,36 @@ export function TimelinePanel({ caseId }: TimelinePanelProps) {
                         </div>
 
                         <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={togglingBookmarkId === ev.id}
+                            onClick={() => void handleToggleBookmark(ev)}
+                            title={
+                              ev.is_bookmarked
+                                ? "Remove from Key Events"
+                                : "Star as Key Event"
+                            }
+                            aria-label={
+                              ev.is_bookmarked
+                                ? "Remove from Key Events"
+                                : "Star as Key Event"
+                            }
+                            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+                              ev.is_bookmarked
+                                ? "border-amber-300 bg-amber-50 text-amber-700"
+                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                            }`}
+                          >
+                            <Star
+                              className={`h-3.5 w-3.5 ${
+                                ev.is_bookmarked
+                                  ? "fill-amber-400 text-amber-500"
+                                  : ""
+                              }`}
+                            />
+                            <span>{ev.is_bookmarked ? "Key Event" : "Star"}</span>
+                          </button>
+
                           <button
                             type="button"
                             onClick={() =>

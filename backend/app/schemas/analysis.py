@@ -93,3 +93,38 @@ class CaseAnalysisResponse(BaseModel):
     findings_total: int
     findings_by_type: dict[str, int]
     message: str
+
+
+class RuleThresholds(BaseModel):
+    """Configurable deterministic rule thresholds stored per case."""
+
+    many_addresses_min_ips: int = Field(default=3, ge=2, le=20)
+    many_addresses_window_minutes: int = Field(default=30, ge=1, le=1440)
+    shared_device_min_accounts: int = Field(default=2, ge=2, le=20)
+    shared_device_window_minutes: int = Field(default=30, ge=1, le=1440)
+    txn_without_login_lookback_hours: float = Field(default=4.0, ge=0.25, le=48.0)
+    activity_after_logout_enabled: bool = Field(default=True)
+    burst_min_events: int = Field(default=8, ge=3, le=200)
+    burst_window_minutes: int = Field(default=5, ge=1, le=120)
+    quiet_gap_hours: float = Field(default=2.0, ge=0.25, le=72.0)
+    work_hours_start: int = Field(default=8, ge=0, le=23)
+    work_hours_end: int = Field(default=20, ge=1, le=24)
+    access_download_window_minutes: int = Field(default=15, ge=1, le=240)
+
+
+class RuleDescriptor(BaseModel):
+    """Human-readable registry entry describing a deterministic pattern rule."""
+
+    rule_id: str
+    name: str
+    summary: str
+
+
+class RuleSettingsResponse(BaseModel):
+    """Current rule thresholds, default thresholds, and rule registry descriptions."""
+
+    case_id: uuid.UUID
+    case_timezone: str
+    thresholds: RuleThresholds
+    defaults: RuleThresholds
+    rules: list[RuleDescriptor]

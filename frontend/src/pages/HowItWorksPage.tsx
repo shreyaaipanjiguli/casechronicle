@@ -13,7 +13,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Card } from "../components/Card";
-import { launchDemoInvestigation } from "../services/demoService";
+import { loadOneClickDemo } from "../services/demoService";
 import { extractApiError } from "../services/apiClient";
 
 const STEPS = [
@@ -68,8 +68,8 @@ export function HowItWorksPage() {
     setDemoLoading(true);
     setDemoError(null);
     try {
-      const caseId = await launchDemoInvestigation();
-      navigate(`/cases/${caseId}?tab=files&demo=1`);
+      const res = await loadOneClickDemo(false);
+      navigate(`/cases/${res.case_id}?demo=1`);
     } catch (err) {
       setDemoError(extractApiError(err).message);
     } finally {

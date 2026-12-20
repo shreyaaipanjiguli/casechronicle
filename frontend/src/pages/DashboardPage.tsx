@@ -9,6 +9,7 @@ import {
   FolderPlus,
   HelpCircle,
   Loader2,
+  Play,
   Sparkles,
 } from "lucide-react";
 import { Card } from "../components/Card";
@@ -17,6 +18,7 @@ import { EmptyState } from "../components/EmptyState";
 import { StatusPill, type StatusTone } from "../components/StatusPill";
 import { extractApiError } from "../services/apiClient";
 import { createCase, listCases } from "../services/caseService";
+import { loadOneClickDemo } from "../services/demoService";
 import type { CaseCreatePayload, InvestigationCase } from "../types/case";
 import { formatUtcTimestamp } from "../utils/formatters";
 
@@ -36,6 +38,7 @@ export function DashboardPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [demoLoading, setDemoLoading] = useState(false);
 
   const loadCases = useCallback(async () => {
     setLoading(true);
@@ -70,6 +73,19 @@ export function DashboardPage() {
     }
   }
 
+  async function handleTryDemo() {
+    setDemoLoading(true);
+    setError(null);
+    try {
+      const res = await loadOneClickDemo(false);
+      navigate(`/cases/${res.case_id}?demo=1`);
+    } catch (err) {
+      setError(extractApiError(err).message);
+    } finally {
+      setDemoLoading(false);
+    }
+  }
+
   const totalFiles = cases.reduce((sum, c) => sum + c.evidence_count, 0);
   const totalEvents = cases.reduce((sum, c) => sum + c.valid_events_count, 0);
   const totalAttention = cases.reduce(
@@ -80,13 +96,28 @@ export function DashboardPage() {
   return (
     <div className="space-y-7">
       {/* Welcome Banner */}
-      <section className="rounded-3xl border border-indigo-100 bg-gradient-to-r from-blue-50 via-indigo-50/70 to-teal-50/70 p-6 sm:p-8">
-        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-          Welcome to CaseChronicle!
-        </h1>
-        <p className="mt-1.5 text-sm text-slate-600 sm:text-base">
-          Your workspace for understanding digital activity records.
-        </p>
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-indigo-100 bg-gradient-to-r from-blue-50 via-indigo-50/70 to-teal-50/70 p-6 sm:p-8">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+            Welcome to CaseChronicle!
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-600 sm:text-base">
+            Your workspace for understanding digital activity records.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleTryDemo()}
+          disabled={demoLoading}
+          className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 shadow-xs transition hover:bg-indigo-50 disabled:opacity-60"
+        >
+          {demoLoading ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Play className="h-4 w-4 text-teal-600" />
+          )}
+          <span>{demoLoading ? "Preparing Sample…" : "Try the Demo"}</span>
+        </button>
       </section>
 
       {/* Three Main Action Cards */}
@@ -271,10 +302,10 @@ export function DashboardPage() {
                 <Link
                   key={item.id}
                   to={`/cases/${item.id}`}
-                  className="group rounded-2xl border border-slate-200/80 bg-slate-50/40 p-5 transition hover:border-indigo-200 hover:bg-white hover:shadow-md"
+                  className="group min-w-0 rounded-2xl border border-slate-200/80 bg-slate-50/40 p-5 transition hover:border-indigo-200 hover:bg-white hover:shadow-md"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <h3 className="truncate text-base font-bold text-slate-900 group-hover:text-indigo-700">
                         {item.title}
                       </h3>

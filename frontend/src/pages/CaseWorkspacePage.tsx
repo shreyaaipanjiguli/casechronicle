@@ -4,8 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
-  type DragEvent,
 } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -21,36 +19,51 @@ import {
   FileDown,
   FileSpreadsheet,
   FileText,
-  FileUp,
   GitBranch,
   History,
   LayoutDashboard,
   Loader2,
   Pencil,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
-  UploadCloud,
+  Star,
   X,
 } from "lucide-react";
+import { ActivityHeatmap } from "../components/ActivityHeatmap";
 import { Card } from "../components/Card";
 import { CaseFormModal } from "../components/CaseFormModal";
 import { CorrelationFindingsPanel } from "../components/CorrelationFindingsPanel";
 import { EmptyState } from "../components/EmptyState";
 import { EvidencePipelinePanel } from "../components/EvidencePipelinePanel";
 import { InvalidRecordsPanel } from "../components/InvalidRecordsPanel";
+import { KeyEventsPanel } from "../components/KeyEventsPanel";
+import { QuickImportPanel } from "../components/QuickImportPanel";
+import { RawEventInspectorModal } from "../components/RawEventInspectorModal";
 import { StatusPill, type StatusTone } from "../components/StatusPill";
+import { StoryView } from "../components/StoryView";
+import { SwimlaneTimeline } from "../components/SwimlaneTimeline";
 import { TimelinePanel } from "../components/TimelinePanel";
+import { WhatAmILookingAt } from "../components/WhatAmILookingAt";
+import { useExpertMode } from "../hooks/useExpertMode";
 import { extractApiError } from "../services/apiClient";
+import { toFriendlyError } from "../utils/friendlyErrors";
+import {
+  getCaseStory,
+  getTimelineOverview,
+} from "../services/visualsService";
+import type {
+  CaseStoryResponse,
+  GroupByMode,
+  TimelineOverviewResponse,
+} from "../types/visuals";
 import {
   getCase,
   listCaseAuditLogs,
   updateCase,
 } from "../services/caseService";
-import {
-  listCaseEvidence,
-  uploadEvidenceFiles,
-} from "../services/evidenceService";
+import { listCaseEvidence } from "../services/evidenceService";
 import {
   downloadCasePdfReport,
   getCaseInvalidRecords,
@@ -58,6 +71,14 @@ import {
   listCaseEntities,
   listCaseFindings,
 } from "../services/timelineService";
+import {
+  deleteBookmark,
+  listBookmarks,
+  upsertBookmark,
+  verifyCaseEvidence,
+  type BookmarkItem,
+  type EvidenceVerifyResponse,
+} from "../services/toolsService";
 import type {
   AuditLogEntry,
   CaseUpdatePayload,
@@ -72,6 +93,7 @@ type WorkspaceTab =
   | "timeline"
   | "insights"
   | "attention"
+  | "key_events"
   | "history"
   | "reports";
 
@@ -81,6 +103,7 @@ const VALID_TABS: WorkspaceTab[] = [
   "timeline",
   "insights",
   "attention",
+  "key_events",
   "history",
   "reports",
 ];
@@ -151,6 +174,11 @@ const AUDIT_FRIENDLY_META: Record<
     description: "Usable events were added to the timeline and issues separated.",
     tone: "success",
   },
+  quick_import_completed: {
+    title: "Quick Import finished",
+    description: "Automatic column detection, date validation, and recorded assumptions completed.",
+    tone: "success",
+  },
   case_analyzed: {
     title: "Connections analyzed",
     description: "Checked timeline events for shared details and repeated activity.",
@@ -171,6 +199,7 @@ const AUDIT_FRIENDLY_META: Record<
 export function CaseWorkspacePage() {
   const { caseId } = useParams<{ caseId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { isExpert } = useExpertMode();
 
   const initialTabParam = searchParams.get("tab") as WorkspaceTab | null;
   const initialTab: WorkspaceTab =
@@ -192,14 +221,7 @@ export function CaseWorkspacePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Upload state
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pipelineRef = useRef<HTMLDivElement | null>(null);
-  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
-  const [dragActive, setDragActive] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
   const [expandedHashes, setExpandedHashes] = useState<Record<string, boolean>>(
     {}
   );
@@ -211,8 +233,15 @@ export function CaseWorkspacePage() {
 
   // PDF Report export state
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [reportMode, setReportMode] = useState<"full" | "short">("full");
   const [reportNotice, setReportNotice] = useState<string | null>(null);
   const [reportError, setReportError] = useState<string | null>(null);
+
+  // Evidence Integrity Bulk Verify & Bookmarks
+  const [verifyingFiles, setVerifyingFiles] = useState(false);
+  const [verifyResult, setVerifyResult] =
+    useState<EvidenceVerifyResponse | null>(null);
+  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
 
   // Audit expandable technical JSON details
   const [expandedAudits, setExpandedAudits] = useState<Record<string, boolean>>(
@@ -222,12 +251,19 @@ export function CaseWorkspacePage() {
   // Dismissable demo banner
   const [showDemoBanner, setShowDemoBanner] = useState(isDemoMode);
 
-  // Workspace tab & live counts
+  // Workspace tab & live counts + Visual Overview state
   const [activeTab, setActiveTabState] = useState<WorkspaceTab>(initialTab);
   const [timelineCount, setTimelineCount] = useState(0);
   const [invalidCount, setInvalidCount] = useState(0);
   const [entityCount, setEntityCount] = useState(0);
   const [findingCount, setFindingCount] = useState(0);
+  const [swimlaneGroupBy, setSwimlaneGroupBy] = useState<GroupByMode>("user");
+  const [overviewData, setOverviewData] =
+    useState<TimelineOverviewResponse | null>(null);
+  const [storyData, setStoryData] = useState<CaseStoryResponse | null>(null);
+  const [inspectingEventId, setInspectingEventId] = useState<string | null>(
+    null
+  );
 
   const setActiveTab = useCallback(
     (tab: WorkspaceTab) => {
@@ -259,6 +295,9 @@ export function CaseWorkspacePage() {
         invalidSummary,
         entities,
         findings,
+        tlOverview,
+        storyRes,
+        bookmarkList,
       ] = await Promise.all([
         getCase(caseId),
         listCaseEvidence(caseId),
@@ -267,6 +306,9 @@ export function CaseWorkspacePage() {
         getCaseInvalidRecords(caseId, { page: 1, page_size: 1 }),
         listCaseEntities(caseId),
         listCaseFindings(caseId),
+        getTimelineOverview(caseId, swimlaneGroupBy),
+        getCaseStory(caseId),
+        listBookmarks(caseId),
       ]);
       setCaseDetail(c);
       setEvidenceFiles(files);
@@ -275,6 +317,9 @@ export function CaseWorkspacePage() {
       setInvalidCount(invalidSummary.total);
       setEntityCount(entities.length);
       setFindingCount(findings.length);
+      setOverviewData(tlOverview);
+      setStoryData(storyRes);
+      setBookmarks(bookmarkList);
       setSelectedEvidenceId((prev) =>
         prev && files.some((f) => f.id === prev) ? prev : files[0]?.id ?? null
       );
@@ -283,70 +328,11 @@ export function CaseWorkspacePage() {
     } finally {
       setLoading(false);
     }
-  }, [caseId]);
+  }, [caseId, swimlaneGroupBy]);
 
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
-
-  function addFilesToQueue(incoming: File[]) {
-    if (incoming.length === 0) return;
-    setPendingFiles((prev) => {
-      const seen = new Set(prev.map((f) => `${f.name}:${f.size}`));
-      const unique = incoming.filter((f) => !seen.has(`${f.name}:${f.size}`));
-      return [...prev, ...unique];
-    });
-    setUploadError(null);
-    setUploadSuccess(null);
-  }
-
-  function handleFileSelection(e: ChangeEvent<HTMLInputElement>) {
-    addFilesToQueue(Array.from(e.target.files ?? []));
-  }
-
-  function handleDragOver(e: DragEvent<HTMLDivElement>) {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragActive(true);
-  }
-
-  function handleDragLeave(e: DragEvent<HTMLDivElement>) {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragActive(false);
-  }
-
-  function handleDrop(e: DragEvent<HTMLDivElement>) {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragActive(false);
-    const dropped = Array.from(e.dataTransfer.files ?? []);
-    addFilesToQueue(dropped);
-  }
-
-  async function handleUpload() {
-    if (!caseId || pendingFiles.length === 0) return;
-    setUploading(true);
-    setUploadError(null);
-    setUploadSuccess(null);
-    try {
-      const res = await uploadEvidenceFiles(caseId, pendingFiles);
-      setPendingFiles([]);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      setUploadSuccess(
-        `Saved ${res.uploaded_count} file(s) safely! Select any file below to preview records and confirm your columns.`
-      );
-      await loadWorkspace();
-      if (res.files[0]) {
-        setSelectedEvidenceId(res.files[0].id);
-        setPipelineInitialStep("preview");
-      }
-    } catch (err) {
-      setUploadError(extractApiError(err).message);
-    } finally {
-      setUploading(false);
-    }
-  }
 
   async function handleEditCase(id: string, payload: CaseUpdatePayload) {
     setEditSubmitting(true);
@@ -362,15 +348,16 @@ export function CaseWorkspacePage() {
     }
   }
 
-  async function handleExportPdf() {
+  async function handleExportPdf(modeOverride?: "full" | "short") {
     if (!caseId) return;
+    const chosenMode = modeOverride ?? reportMode;
     setExportingPdf(true);
     setReportNotice(null);
     setReportError(null);
     try {
-      const result = await downloadCasePdfReport(caseId, 200);
+      const result = await downloadCasePdfReport(caseId, 200, chosenMode);
       setReportNotice(
-        `Your report "${result.filename}" is ready and has been downloaded.`
+        `Your report "${result.filename}" (${chosenMode}) is ready and has been downloaded.`
       );
       await loadWorkspace();
     } catch (err) {
@@ -378,6 +365,32 @@ export function CaseWorkspacePage() {
     } finally {
       setExportingPdf(false);
     }
+  }
+
+  async function handleVerifyAllFiles() {
+    if (!caseId) return;
+    setVerifyingFiles(true);
+    setError(null);
+    try {
+      const res = await verifyCaseEvidence(caseId);
+      setVerifyResult(res);
+      await loadWorkspace();
+    } catch (err) {
+      setReportError(extractApiError(err).message);
+    } finally {
+      setVerifyingFiles(false);
+    }
+  }
+
+  async function handleToggleSwimlaneBookmark(eventId: string) {
+    if (!caseId) return;
+    const exists = bookmarks.some((b) => b.event_id === eventId);
+    if (exists) {
+      await deleteBookmark(caseId, eventId);
+    } else {
+      await upsertBookmark(caseId, eventId);
+    }
+    await loadWorkspace();
   }
 
   function openFileInPipeline(
@@ -521,6 +534,7 @@ export function CaseWorkspacePage() {
   }
 
   if (error || !caseDetail) {
+    const friendly = toFriendlyError(error ?? "Investigation could not be loaded.");
     return (
       <div className="space-y-4">
         <Link
@@ -531,7 +545,11 @@ export function CaseWorkspacePage() {
           <span>Back to My Investigations</span>
         </Link>
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-900">
-          {error ?? "This investigation could not be loaded."}
+          <div className="font-bold">{friendly.headline}</div>
+          <p className="mt-1 text-xs text-rose-800">{friendly.explanation}</p>
+          <p className="mt-2 text-xs font-medium text-rose-700">
+            How to fix: {friendly.suggestedFix}
+          </p>
         </div>
       </div>
     );
@@ -565,15 +583,21 @@ export function CaseWorkspacePage() {
     },
     {
       id: "insights",
-      label: "Connections & Insights",
+      label: isExpert ? "Connections & Insights" : "Insights",
       count: findingCount,
       icon: <GitBranch className="h-4 w-4" />,
     },
     {
       id: "attention",
-      label: "Records Needing Attention",
+      label: isExpert ? "Records Needing Attention" : "Records to Double-check",
       count: invalidCount,
       icon: <AlertTriangle className="h-4 w-4" />,
+    },
+    {
+      id: "key_events",
+      label: "Key Events",
+      count: bookmarks.length,
+      icon: <Star className="h-4 w-4" />,
     },
     {
       id: "history",
@@ -587,6 +611,46 @@ export function CaseWorkspacePage() {
       icon: <FileText className="h-4 w-4" />,
     },
   ];
+
+  const hasFiles = evidenceFiles.length > 0;
+  const hasTimeline = timelineCount > 0;
+  const hasExplored = hasTimeline && auditLogs.some((a) => a.action === "case_analyzed");
+  const hasReviewed = auditLogs.some((a) => a.action === "finding_reviewed");
+  const hasExported = auditLogs.some((a) => a.action === "report_pdf_generated");
+
+  const persistentWorkflow = [
+    {
+      key: "upload",
+      label: "Upload",
+      done: hasFiles,
+      tab: "files" as WorkspaceTab,
+    },
+    {
+      key: "timeline",
+      label: "Build timeline",
+      done: hasTimeline,
+      tab: hasFiles ? ("files" as WorkspaceTab) : ("files" as WorkspaceTab),
+    },
+    {
+      key: "explore",
+      label: "Explore",
+      done: hasExplored,
+      tab: hasTimeline ? ("insights" as WorkspaceTab) : ("timeline" as WorkspaceTab),
+    },
+    {
+      key: "review",
+      label: "Review",
+      done: hasReviewed,
+      tab: "insights" as WorkspaceTab,
+    },
+    {
+      key: "export",
+      label: "Export",
+      done: hasExported,
+      tab: "reports" as WorkspaceTab,
+    },
+  ];
+  const currentWorkflowIndex = persistentWorkflow.findIndex((w) => !w.done);
 
   return (
     <div className="space-y-6">
@@ -667,15 +731,21 @@ export function CaseWorkspacePage() {
         </div>
 
         {/* Workspace Tab Bar */}
-        <div className="mt-6 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+        <div
+          role="tablist"
+          aria-label="Investigation sections"
+          className="mt-6 flex flex-wrap gap-2 border-t border-slate-100 pt-4"
+        >
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                   active
                     ? "bg-slate-900 text-white shadow-sm"
                     : "bg-slate-100/80 text-slate-700 hover:bg-slate-200/70"
@@ -698,6 +768,52 @@ export function CaseWorkspacePage() {
             );
           })}
         </div>
+
+        {/* Persistent Guided Progress Banner */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/80 px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {persistentWorkflow.map((item, idx) => {
+              const isCurrent =
+                currentWorkflowIndex === -1
+                  ? idx === persistentWorkflow.length - 1
+                  : idx === currentWorkflowIndex;
+              return (
+                <div key={item.key} className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab(item.tab)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold transition ${
+                      item.done
+                        ? "bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                        : isCurrent
+                          ? "bg-indigo-600 text-white shadow-sm"
+                          : "bg-white text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    {item.done ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-current/15 text-[10px]">
+                        {idx + 1}
+                      </span>
+                    )}
+                    <span>{item.label}</span>
+                  </button>
+                  {idx < persistentWorkflow.length - 1 && (
+                    <ArrowRight className="h-3 w-3 text-slate-300" />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={nextAction.action}
+            className="text-xs font-semibold text-indigo-700 hover:underline"
+          >
+            Next: {nextAction.buttonLabel} →
+          </button>
+        </div>
       </div>
 
       {/* Demo onboarding banner */}
@@ -712,13 +828,13 @@ export function CaseWorkspacePage() {
                 Sample files are loaded and ready to explore!
               </h2>
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-600">
-                We uploaded three sample digital record files (
-                <span className="font-semibold">login_activity.csv</span>,{" "}
-                <span className="font-semibold">network_activity.json</span>,
-                and <span className="font-semibold">quality_test.csv</span>).
-                Follow the steps below to preview each file, confirm its
-                columns, import usable records into your timeline, and see
-                shared connections!
+                We uploaded {evidenceFiles.length} sample digital record file
+                {evidenceFiles.length === 1 ? "" : "s"}
+                {evidenceFiles.length > 0
+                  ? ` (${evidenceFiles.map((f) => f.original_filename).join(", ")})`
+                  : ""}
+                . Explore the Overview, Timeline, Connections &amp; Insights,
+                Key Events, and Reports tabs using real database records.
               </p>
             </div>
           </div>
@@ -755,6 +871,13 @@ export function CaseWorkspacePage() {
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (
         <div className="space-y-6">
+          <WhatAmILookingAt
+            summary="Your investigation overview summarizes how many files, timeline events, shared connections, and date issues have been processed so far—and highlights your best next step."
+            bullets={[
+              "Counts come directly from your saved database records, never estimates.",
+              "Click any summary card to jump straight to that part of the workspace.",
+            ]}
+          />
           {/* Next Recommended Action Banner */}
           <div className="rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 p-6 text-white shadow-md">
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -882,7 +1005,7 @@ export function CaseWorkspacePage() {
               {progressSteps.map((step) => (
                 <div
                   key={step.number}
-                  className={`rounded-2xl border p-4 transition ${
+                  className={`min-w-0 rounded-2xl border p-4 transition ${
                     step.done
                       ? "border-emerald-200 bg-emerald-50/70"
                       : "border-slate-200 bg-slate-50/70"
@@ -920,151 +1043,108 @@ export function CaseWorkspacePage() {
               ))}
             </div>
           </Card>
+
+          {/* Visual Story, Swimlane, & Activity Heatmap */}
+          <StoryView
+            story={storyData}
+            onInspectEvent={(evId) => setInspectingEventId(evId)}
+          />
+
+          <SwimlaneTimeline
+            overview={overviewData}
+            groupBy={swimlaneGroupBy}
+            bookmarkedEventIds={new Set(bookmarks.map((b) => b.event_id))}
+            onChangeGroupBy={(next) => setSwimlaneGroupBy(next)}
+            onInspectEvent={(evId) => setInspectingEventId(evId)}
+            onToggleBookmark={(evId) => void handleToggleSwimlaneBookmark(evId)}
+            onOpenFiles={() => setActiveTab("files")}
+          />
+
+          <ActivityHeatmap cells={overviewData?.heatmap ?? []} />
         </div>
       )}
 
       {/* TAB 2: UPLOADED FILES */}
       {activeTab === "files" && (
         <div className="space-y-6">
-          {/* Drag-and-Drop Upload Card */}
-          <Card
-            title="Add Your Digital Records"
-            subtitle="Upload CSV or JSON files containing login activity, network activity, file access, transactions, or other digital records."
-            headerAction={
-              <StatusPill
-                label="Originals Stay Untouched"
-                tone="success"
-                icon={<ShieldCheck className="h-3.5 w-3.5" />}
-              />
+          <WhatAmILookingAt
+            summary="Add CSV or JSON digital record files here. Quick Import automatically detects columns and asks only the questions genuinely needed before building your timeline."
+            bullets={[
+              "Your original uploaded bytes are preserved untouched with a SHA-256 file fingerprint.",
+              isExpert
+                ? "Expert Mode: Click 'Open Steps' or 'Customize' on any file for manual field mapping, timezone overrides, and raw diagnostic validation."
+                : "Need full control over column matching? Click 'Customize' on any file.",
+            ]}
+          />
+          <QuickImportPanel
+            caseId={caseDetail.id}
+            caseDefaultTimezone={caseDetail.default_timezone}
+            existingFiles={evidenceFiles}
+            onCompleted={loadWorkspace}
+            onCustomizeFile={(evidenceId) =>
+              openFileInPipeline(evidenceId, "mapping")
             }
-          >
-            <div className="space-y-4">
-              <div
-                onDragOver={handleDragOver}
-                onDragLeave={handleDragLeave}
-                onDrop={handleDrop}
-                className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-8 text-center transition ${
-                  dragActive
-                    ? "border-blue-500 bg-blue-50/70"
-                    : "border-slate-300 bg-slate-50/60 hover:border-blue-400 hover:bg-blue-50/30"
-                }`}
-              >
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-sm">
-                  <UploadCloud className="h-6 w-6" />
-                </div>
-                <p className="mt-3 text-sm font-semibold text-slate-900">
-                  Drag and drop your files here, or browse from your computer
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Supported formats: <span className="font-semibold">CSV</span>{" "}
-                  and <span className="font-semibold">JSON</span> · Maximum size:{" "}
-                  <span className="font-semibold">10 MB per file</span> · Up to{" "}
-                  <span className="font-semibold">20 files</span> per
-                  investigation
-                </p>
+            onNavigateTab={(tab) => setActiveTab(tab)}
+          />
 
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-                  <label className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
-                    Choose Files
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      accept=".csv,.json,text/csv,application/json"
-                      onChange={handleFileSelection}
-                      className="sr-only"
-                    />
-                  </label>
-
-                  {pendingFiles.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => void handleUpload()}
-                      disabled={uploading}
-                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:from-blue-700 hover:to-indigo-700 disabled:opacity-60"
-                    >
-                      {uploading ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <FileUp className="h-4 w-4" />
-                      )}
-                      <span>
-                        {uploading
-                          ? "Saving Files Safely…"
-                          : `Upload ${pendingFiles.length} File(s)`}
-                      </span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {pendingFiles.length > 0 && (
-                <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
-                    <span>Selected files ready to upload:</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPendingFiles([]);
-                        if (fileInputRef.current) fileInputRef.current.value = "";
-                      }}
-                      className="text-slate-500 hover:text-slate-800"
-                    >
-                      Clear all
-                    </button>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {pendingFiles.map((f, idx) => (
-                      <span
-                        key={`${f.name}-${idx}`}
-                        className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-1.5 text-xs text-slate-700"
-                      >
-                        <span className="font-medium">{f.name}</span>
-                        <span className="text-slate-500">
-                          ({formatBytes(f.size)})
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPendingFiles((prev) =>
-                              prev.filter((_, i) => i !== idx)
-                            )
-                          }
-                          aria-label={`Remove ${f.name}`}
-                          className="text-slate-400 hover:text-rose-600"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {uploadError && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800">
-                  {uploadError}
-                </div>
-              )}
-
-              {uploadSuccess && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900">
-                  {uploadSuccess}
-                </div>
-              )}
-
-              <p className="text-xs text-slate-500">
-                Your original file is safely preserved. A digital fingerprint
-                helps us check whether the stored file has changed.
-              </p>
-            </div>
-          </Card>
-
-          {/* Uploaded Files List */}
+          {/* Uploaded Files List + Verify Integrity */}
           <Card
             title="Your Uploaded Files"
-            subtitle="Pick any file below to preview its contents, confirm column meanings, and import usable records"
+            subtitle="Pick any file below to preview its contents, customize column meanings, or check file fingerprints"
+            headerAction={
+              evidenceFiles.length > 0 ? (
+                <button
+                  type="button"
+                  disabled={verifyingFiles}
+                  onClick={() => void handleVerifyAllFiles()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+                >
+                  {verifyingFiles ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {verifyingFiles ? "Checking fingerprints…" : "Verify all files"}
+                  </span>
+                </button>
+              ) : undefined
+            }
           >
+            {verifyResult && (
+              <div
+                className={`mb-4 rounded-2xl border p-4 text-xs ${
+                  verifyResult.all_ok
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                    : "border-rose-300 bg-rose-50 text-rose-900"
+                }`}
+              >
+                <div className="flex items-center gap-2 font-bold">
+                  {verifyResult.all_ok ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  ) : (
+                    <ShieldAlert className="h-4 w-4 text-rose-600" />
+                  )}
+                  <span>
+                    {verifyResult.all_ok
+                      ? `All ${verifyResult.ok_count} file(s) verified OK — stored copies match original upload fingerprints.`
+                      : `Integrity warning: ${verifyResult.mismatch_count} file(s) changed and ${verifyResult.missing_count} missing on disk!`}
+                  </span>
+                </div>
+                <div className="mt-2 space-y-1">
+                  {verifyResult.files.map((vf) => (
+                    <div key={vf.evidence_id} className="flex flex-wrap items-center gap-2">
+                      <StatusPill
+                        label={vf.status}
+                        tone={vf.status === "OK" ? "success" : "danger"}
+                      />
+                      <span className="font-semibold">{vf.original_filename}:</span>
+                      <span>{vf.detail}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {evidenceFiles.length === 0 ? (
               <EmptyState
                 icon={<FileSpreadsheet className="h-6 w-6" />}
@@ -1085,7 +1165,7 @@ export function CaseWorkspacePage() {
                   return (
                     <div
                       key={file.id}
-                      className={`rounded-2xl border p-4 transition ${
+                      className={`min-w-0 rounded-2xl border p-4 transition ${
                         isSelected
                           ? "border-blue-400 bg-blue-50/40 shadow-sm"
                           : "border-slate-200 bg-white hover:border-slate-300"
@@ -1127,6 +1207,16 @@ export function CaseWorkspacePage() {
                         <p className="mt-2.5 text-xs text-slate-600">
                           {statusMeta.helper}
                         </p>
+                      )}
+
+                      {Boolean(file.clock_offset_seconds) && (
+                        <div className="mt-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-900">
+                          This system&apos;s clock ran{" "}
+                          {Math.abs((file.clock_offset_seconds ?? 0) / 60).toFixed(1)}{" "}
+                          minute(s){" "}
+                          {(file.clock_offset_seconds ?? 0) < 0 ? "fast" : "slow"}. The
+                          displayed time has been corrected.
+                        </div>
                       )}
 
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
@@ -1223,27 +1313,77 @@ export function CaseWorkspacePage() {
       )}
 
       {/* TAB 3: TIMELINE */}
-      {activeTab === "timeline" && <TimelinePanel caseId={caseDetail.id} />}
+      {activeTab === "timeline" && (
+        <div className="space-y-4">
+          <WhatAmILookingAt
+            summary="Every event with a usable timestamp appears here in chronological UTC order—making it easy to trace what happened before and after key actions."
+            bullets={[
+              "Use the activity pills or search bar to focus on logins, network activity, downloads, or transactions.",
+              "Click 'Original Record' on any event card to view the untouched row from the source file.",
+            ]}
+          />
+          <TimelinePanel
+            caseId={caseDetail.id}
+            onBookmarksChanged={loadWorkspace}
+          />
+        </div>
+      )}
 
       {/* TAB 4: CONNECTIONS & INSIGHTS */}
       {activeTab === "insights" && (
-        <CorrelationFindingsPanel
-          caseId={caseDetail.id}
-          onAnalysisCompleted={loadWorkspace}
-        />
+        <div className="space-y-4">
+          <WhatAmILookingAt
+            summary="CaseChronicle looks for exact shared accounts, IP addresses, devices, transaction IDs, and repeated identical records across your timeline."
+            bullets={[
+              "Shared details represent investigative leads—they never prove that two events belong to the same person.",
+              "Use Mark as Reviewed, Needs More Investigation, Dismiss, and Notes to keep track of your conclusions.",
+            ]}
+          />
+          <CorrelationFindingsPanel
+            caseId={caseDetail.id}
+            onAnalysisCompleted={loadWorkspace}
+          />
+        </div>
       )}
 
       {/* TAB 5: RECORDS NEEDING ATTENTION */}
       {activeTab === "attention" && (
-        <InvalidRecordsPanel caseId={caseDetail.id} />
+        <div className="space-y-4">
+          <WhatAmILookingAt
+            summary="Records without a readable or unambiguous date/time cannot be placed reliably on the timeline, so CaseChronicle preserves them separately for your review instead of silently discarding them."
+            bullets={[
+              "Each record explains the exact reason (missing date, unreadable format, DST ambiguity, or skipped hour).",
+              "The untouched source row remains accessible alongside its file reference.",
+            ]}
+          />
+          <InvalidRecordsPanel caseId={caseDetail.id} />
+        </div>
+      )}
+
+      {/* TAB 6: KEY EVENTS */}
+      {activeTab === "key_events" && (
+        <div className="space-y-4">
+          <WhatAmILookingAt
+            summary="Important events you starred on the timeline or swimlane appear here so you can write notes and highlight them in your exported PDF report."
+          />
+          <KeyEventsPanel
+            caseId={caseDetail.id}
+            onBookmarksChanged={loadWorkspace}
+            onOpenTimeline={() => setActiveTab("timeline")}
+          />
+        </div>
       )}
 
       {/* TAB 6: ACTIVITY HISTORY */}
       {activeTab === "history" && (
-        <Card
-          title="Activity History"
-          subtitle="A step-by-step log of everything done in this investigation"
-        >
+        <div className="space-y-4">
+          <WhatAmILookingAt
+            summary="A chronological audit record of actions taken inside this investigation—including file uploads, column confirmations, imports, analyses, and PDF report exports."
+          />
+          <Card
+            title="Activity History"
+            subtitle="A step-by-step log of everything done in this investigation"
+          >
           {auditLogs.length === 0 ? (
             <EmptyState
               icon={<History className="h-6 w-6" />}
@@ -1301,7 +1441,7 @@ export function CaseWorkspacePage() {
                       )}
                     </div>
 
-                    {isOpen && entry.details_json && (
+                      {entry.details_json && (isExpert || isOpen) && (
                       <pre className="mt-3 overflow-x-auto rounded-xl bg-slate-50 p-3 font-mono text-xs text-slate-700">
                         {JSON.stringify(entry.details_json, null, 2)}
                       </pre>
@@ -1312,14 +1452,19 @@ export function CaseWorkspacePage() {
             </div>
           )}
         </Card>
+        </div>
       )}
 
       {/* TAB 7: REPORTS */}
       {activeTab === "reports" && (
-        <Card
-          title="Export Investigation Report (PDF)"
-          subtitle="Create a clean, readable report containing everything you have organized and reviewed"
-        >
+        <div className="space-y-4">
+          <WhatAmILookingAt
+            summary="Download a formatted PDF summary report generated strictly from your current database records, including uploaded file fingerprints, timeline events, assumptions, insights, and limitations."
+          />
+          <Card
+            title="Export Investigation Report (PDF)"
+            subtitle="Create a clean, readable report containing everything you have organized and reviewed"
+          >
           <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
             <div className="space-y-4">
               <p className="text-sm leading-relaxed text-slate-600">
@@ -1364,7 +1509,38 @@ export function CaseWorkspacePage() {
                 </p>
               </div>
 
-              <div className="mt-5 space-y-2.5">
+              <div className="mt-4 space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReportMode("short")}
+                    className={`rounded-xl border px-3 py-2 text-left text-xs transition ${
+                      reportMode === "short"
+                        ? "border-indigo-500 bg-white font-bold text-indigo-900 ring-2 ring-indigo-200"
+                        : "border-slate-200 bg-white/70 text-slate-700 hover:bg-white"
+                    }`}
+                  >
+                    <div>Short Summary</div>
+                    <div className="text-[10px] font-normal text-slate-500">
+                      ~3 pages · key timeline &amp; insights
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReportMode("full")}
+                    className={`rounded-xl border px-3 py-2 text-left text-xs transition ${
+                      reportMode === "full"
+                        ? "border-indigo-500 bg-white font-bold text-indigo-900 ring-2 ring-indigo-200"
+                        : "border-slate-200 bg-white/70 text-slate-700 hover:bg-white"
+                    }`}
+                  >
+                    <div>Full Report</div>
+                    <div className="text-[10px] font-normal text-slate-500">
+                      Complete inventory, audit &amp; glossary
+                    </div>
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => void handleExportPdf()}
@@ -1379,7 +1555,7 @@ export function CaseWorkspacePage() {
                   <span>
                     {exportingPdf
                       ? "Generating PDF Report…"
-                      : "Download Investigation Report (PDF)"}
+                      : `Download ${reportMode === "short" ? "Short Summary" : "Full Report"} (PDF)`}
                   </span>
                 </button>
                 <p className="text-center text-[11px] text-slate-500">
@@ -1389,7 +1565,8 @@ export function CaseWorkspacePage() {
               </div>
             </div>
           </div>
-        </Card>
+          </Card>
+        </div>
       )}
 
       <CaseFormModal
@@ -1401,6 +1578,12 @@ export function CaseWorkspacePage() {
         onClose={() => setEditOpen(false)}
         onSubmitCreate={async () => {}}
         onSubmitEdit={handleEditCase}
+      />
+
+      <RawEventInspectorModal
+        eventId={inspectingEventId}
+        caseId={caseDetail.id}
+        onClose={() => setInspectingEventId(null)}
       />
     </div>
   );

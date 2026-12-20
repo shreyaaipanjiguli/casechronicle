@@ -4,11 +4,11 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import JSON, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
-from app.models.base import CreatedAtMixin, UUIDPrimaryKeyMixin
+from app.models.base import CreatedAtMixin, UTCDateTime, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
     from app.models.case import InvestigationCase
@@ -40,7 +40,7 @@ class Event(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     record_index: Mapped[int] = mapped_column(Integer, nullable=False)
     raw_timestamp: Mapped[str | None] = mapped_column(String(255), nullable=True)
     normalized_timestamp_utc: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime(),
         nullable=True,
         index=True,
     )

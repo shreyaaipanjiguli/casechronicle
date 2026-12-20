@@ -47,6 +47,9 @@ def get_case_timeline_endpoint(
         description="Timestamp status filter ('valid' by default, or 'all')",
     ),
     duplicate_only: bool = Query(default=False, description="Only show events flagged in a duplicate group"),
+    cross_source_only: bool = Query(default=False, description="Only show events sharing an identifier across 2+ files"),
+    flagged_by_rule_only: bool = Query(default=False, description="Only show events referenced by R1-R8 pattern rules"),
+    bookmarked_only: bool = Query(default=False, description="Only show key events bookmarked by the investigator"),
     db: Session = Depends(get_db),
 ) -> TimelineResponse:
     """Return paginated, filtered chronological events for a case."""
@@ -68,6 +71,9 @@ def get_case_timeline_endpoint(
         end_utc=end_utc,
         timestamp_status=timestamp_status,
         duplicate_only=duplicate_only,
+        cross_source_only=cross_source_only,
+        flagged_by_rule_only=flagged_by_rule_only,
+        bookmarked_only=bookmarked_only,
     )
 
 

@@ -28,6 +28,7 @@ export interface TimelineEventItem {
   transaction_id: string | null;
   summary: string | null;
   duplicate_group_id: string | null;
+  is_bookmarked?: boolean;
 }
 
 export interface TimelineResponse {
@@ -57,6 +58,9 @@ export interface TimelineQueryParams {
   end_utc?: string;
   timestamp_status?: string;
   duplicate_only?: boolean;
+  cross_source_only?: boolean;
+  flagged_by_rule_only?: boolean;
+  bookmarked_only?: boolean;
 }
 
 export interface EventDetailResponse {

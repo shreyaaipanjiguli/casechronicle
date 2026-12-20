@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     upload_dir: Path = BACKEND_ROOT / "uploads"
     max_upload_size_mb: int = 10
     max_files_per_case: int = 20
-    allowed_evidence_extensions: tuple[str, ...] = (".csv", ".json")
+    allowed_evidence_extensions: tuple[str, ...] = (".csv", ".tsv", ".json", ".jsonl")
 
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_ROOT / ".env"),

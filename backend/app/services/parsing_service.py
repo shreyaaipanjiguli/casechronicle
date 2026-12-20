@@ -54,10 +54,34 @@ def _decode_utf8(raw_bytes: bytes) -> tuple[str | None, str | None]:
     return text, None
 
 
-def _parse_csv_text(text: str) -> ParsedEvidenceResult:
-    """Parse CSV text with header preservation and row-level anomaly capture."""
+def _flatten_json_object(obj: dict[str, Any], prefix: str = "") -> dict[str, Any]:
+    """Flatten nested JSON dicts into dotted keys while preserving primitive values."""
+    out: dict[str, Any] = {}
+    for raw_k, val in obj.items():
+        key = f"{prefix}.{raw_k}" if prefix else str(raw_k)
+        if isinstance(val, dict) and val:
+            out.update(_flatten_json_object(val, prefix=key))
+        else:
+            out[key] = val
+    return out
+
+
+def _detect_delimited_delimiter(text: str, *, fmt: str) -> str:
+    if fmt == "tsv":
+        return "\t"
+    first_line = text.splitlines()[0] if text.splitlines() else ""
+    if ";" in first_line and "," not in first_line:
+        return ";"
+    if "\t" in first_line and "," not in first_line:
+        return "\t"
+    return ","
+
+
+def _parse_csv_text(text: str, *, fmt: str = "csv") -> ParsedEvidenceResult:
+    """Parse CSV, semicolon CSV, or TSV text with header preservation and row-level anomaly capture."""
+    delimiter = _detect_delimited_delimiter(text, fmt=fmt)
     stream = io.StringIO(text, newline="")
-    reader = csv.reader(stream)
+    reader = csv.reader(stream, delimiter=delimiter)
 
     try:
         raw_headers = next(reader, None)
@@ -159,7 +183,7 @@ def _parse_csv_text(text: str) -> ParsedEvidenceResult:
         )
 
     return ParsedEvidenceResult(
-        file_format="csv",
+        file_format=fmt,
         is_valid_structure=True,
         headers=normalized_headers,
         records=records,
@@ -186,8 +210,8 @@ def _parse_json_text(text: str) -> ParsedEvidenceResult:
                 is_valid_structure=False,
                 structure_error="JSON object is empty ({}).",
             )
-        headers = [str(k) for k in payload.keys()]
-        raw_record = {str(k): v for k, v in payload.items()}
+        raw_record = _flatten_json_object(payload)
+        headers = list(raw_record.keys())
         return ParsedEvidenceResult(
             file_format="json",
             is_valid_structure=True,
@@ -217,7 +241,7 @@ def _parse_json_text(text: str) -> ParsedEvidenceResult:
         for idx, item in enumerate(payload, start=1):
             if isinstance(item, dict):
                 has_any_object = True
-                clean_obj = {str(k): v for k, v in item.items()}
+                clean_obj = _flatten_json_object(item)
                 for key in clean_obj.keys():
                     if key not in seen_headers:
                         seen_headers.add(key)
@@ -265,8 +289,74 @@ def _parse_json_text(text: str) -> ParsedEvidenceResult:
     )
 
 
+def _parse_jsonl_text(text: str) -> ParsedEvidenceResult:
+    """Parse newline-delimited JSON (.jsonl) preserving valid lines and flagging malformed lines."""
+    headers: list[str] = []
+    seen_headers: set[str] = set()
+    records: list[ParsedRecord] = []
+    has_any_object = False
+
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        rec_idx = len(records) + 1
+        try:
+            obj = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            records.append(
+                ParsedRecord(
+                    record_index=rec_idx,
+                    raw_record={"_line": line_no, "_raw_line": stripped},
+                    is_structurally_valid=False,
+                    parse_error=f"Malformed JSONL on line {line_no}: {exc.msg}.",
+                )
+            )
+            continue
+
+        if isinstance(obj, dict):
+            has_any_object = True
+            flat = _flatten_json_object(obj)
+            for key in flat.keys():
+                if key not in seen_headers:
+                    seen_headers.add(key)
+                    headers.append(key)
+            records.append(
+                ParsedRecord(
+                    record_index=rec_idx,
+                    raw_record=flat,
+                    is_structurally_valid=True,
+                )
+            )
+        else:
+            records.append(
+                ParsedRecord(
+                    record_index=rec_idx,
+                    raw_record={"_line": line_no, "_raw_value": obj},
+                    is_structurally_valid=False,
+                    parse_error=f"JSONL line {line_no} is {type(obj).__name__}; expected JSON object.",
+                )
+            )
+
+    if not records or not has_any_object:
+        return ParsedEvidenceResult(
+            file_format="jsonl",
+            is_valid_structure=False,
+            structure_error="JSONL file contains no valid JSON object records.",
+            headers=headers,
+            records=records,
+        )
+
+    return ParsedEvidenceResult(
+        file_format="jsonl",
+        is_valid_structure=True,
+        headers=headers,
+        records=records,
+    )
+
+
 def parse_evidence_bytes(raw_bytes: bytes, file_format: str) -> ParsedEvidenceResult:
-    """Parse raw CSV or JSON bytes deterministically without mutating original content."""
+    """Parse raw CSV, TSV, JSON, or JSONL bytes deterministically without mutating original content."""
     fmt = file_format.lower().lstrip(".")
     text, decode_error = _decode_utf8(raw_bytes)
     if decode_error or text is None:
@@ -276,10 +366,12 @@ def parse_evidence_bytes(raw_bytes: bytes, file_format: str) -> ParsedEvidenceRe
             structure_error=decode_error or "Unable to decode file.",
         )
 
-    if fmt == "csv":
-        return _parse_csv_text(text)
+    if fmt in ("csv", "tsv"):
+        return _parse_csv_text(text, fmt=fmt)
     if fmt == "json":
         return _parse_json_text(text)
+    if fmt == "jsonl":
+        return _parse_jsonl_text(text)
 
     return ParsedEvidenceResult(
         file_format=fmt,

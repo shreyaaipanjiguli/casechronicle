@@ -24,6 +24,7 @@ from app.schemas.analysis import (
 )
 from app.services.audit_service import record_audit_log
 from app.services.case_service import get_case_or_404
+from app.services.rules_service import apply_pattern_rules_to_findings
 
 
 def _norm_ident(value: str | None, *, case_insensitive: bool = True) -> str | None:
@@ -57,7 +58,11 @@ def _extract_event_identifiers(ev: Event) -> list[tuple[str, str, str, str]]:
 
 
 def _compute_duplicate_signature(ev: Event) -> str | None:
-    """Compute a deterministic duplicate signature for valid normalized events."""
+    """Compute a deterministic duplicate signature for valid normalized events.
+
+    Excludes external_event_id so identical records exported from different systems
+    or rows with sequential export IDs are flagged for investigator review without deletion.
+    """
     if ev.normalized_timestamp_utc is None or ev.parse_status != "valid":
         return None
 
@@ -69,7 +74,6 @@ def _compute_duplicate_signature(ev: Event) -> str | None:
         _norm_ident(ev.source_ip, case_insensitive=True) or "",
         _norm_ident(ev.device_identifier, case_insensitive=False) or "",
         _norm_ident(ev.transaction_id, case_insensitive=False) or "",
-        _norm_ident(ev.external_event_id, case_insensitive=False) or "",
     ]
     # Require at least one semantic field beyond timestamp so empty-column timestamps aren't falsely merged
     if not any(parts[1:]):
@@ -126,13 +130,13 @@ def _upsert_finding(
 
 def run_case_analysis(db: Session, case_id: uuid.UUID) -> CaseAnalysisResponse:
     """
-    Run deterministic duplicate detection, exact identifier correlation, and data-quality findings.
+    Run deterministic duplicate detection, exact identifier correlation, pattern rules, and data-quality findings.
 
     - Never deletes duplicate events.
     - Never claims shared identifiers prove identity.
     - Preserves investigator review statuses on unchanged fingerprints across re-runs.
     """
-    get_case_or_404(db, case_id)
+    case = get_case_or_404(db, case_id)
 
     events = list(
         db.scalars(
@@ -419,6 +423,23 @@ def run_case_analysis(db: Session, case_id: uuid.UUID) -> CaseAnalysisResponse:
                 details_json={"event_count": len(file_events)},
             )
 
+    # 3d. Deterministic R1-R8 pattern detection rules
+    valid_events_only = [
+        ev
+        for ev in events
+        if ev.parse_status == "valid"
+        and ev.timestamp_status == "valid"
+        and ev.normalized_timestamp_utc is not None
+    ]
+    _, used_rule_thresholds = apply_pattern_rules_to_findings(
+        db,
+        case=case,
+        valid_events=valid_events_only,
+        existing_by_fp=existing_by_fp,
+        active_fingerprints=active_fingerprints,
+        upsert_fn=_upsert_finding,
+    )
+
     # Remove obsolete open auto-findings that no longer apply after re-import
     for fp, existing in existing_by_fp.items():
         if fp not in active_fingerprints and existing.review_status == "open":
@@ -446,6 +467,7 @@ def run_case_analysis(db: Session, case_id: uuid.UUID) -> CaseAnalysisResponse:
             "entities_count": len(created_entities),
             "cross_source_entities_count": cross_source_entities_count,
             "findings_total": len(final_findings),
+            "rule_thresholds_used": used_rule_thresholds.model_dump(),
         },
     )
     db.commit()

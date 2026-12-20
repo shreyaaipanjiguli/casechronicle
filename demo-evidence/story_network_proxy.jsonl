@@ -1,0 +1,4 @@
+{"event_id": "PROXY001", "timestamp": "2026-12-18T09:06:00+05:30", "event_type": "network_connection", "actor": {"user": "maya_r"}, "network": {"source_ip": "198.51.100.14"}, "device_id": "laptop-maya-01", "summary": "Nested JSONL proxy log corroborating second IP"}
+{"event_id": "PROXY002", "timestamp": "2026-12-18T09:11:00+05:30", "event_type": "network_connection", "actor": {"user": "maya_r"}, "network": {"source_ip": "203.0.113.21"}, "device_id": "laptop-maya-01", "summary": "Nested JSONL proxy log corroborating third IP"}
+{broken-json-line-for-quarantine-testing
+{"event_id": "PROXY003", "timestamp": "2026-12-18T16:01:00+05:30", "event_type": "network_connection", "actor": {"user": "vendor_svc"}, "network": {"source_ip": "203.0.113.21"}, "device_id": "gateway-pay-01", "summary": "Gateway outbound proxy entry after payout"}

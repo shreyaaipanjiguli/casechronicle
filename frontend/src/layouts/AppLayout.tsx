@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
+  Compass,
   FolderKanban,
   HelpCircle,
   LayoutDashboard,
@@ -10,7 +11,12 @@ import {
   X,
 } from "lucide-react";
 import { ConnectionStatusBadge } from "../components/ConnectionStatusBadge";
+import {
+  FirstVisitTour,
+  hasSeenTour,
+} from "../components/FirstVisitTour";
 import { useBackendHealth } from "../hooks/useBackendHealth";
+import { useExpertMode } from "../hooks/useExpertMode";
 
 const NAV_ITEMS = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -20,10 +26,28 @@ const NAV_ITEMS = [
 
 export function AppLayout() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
   const health = useBackendHealth();
+  const { isExpert, setMode } = useExpertMode();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (
+      (location.pathname === "/dashboard" || location.pathname === "/cases") &&
+      !hasSeenTour()
+    ) {
+      setTourOpen(true);
+    }
+  }, [location.pathname]);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 lg:flex">
+    <div className="min-h-screen overflow-x-hidden bg-slate-50 text-slate-900 lg:flex">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-slate-900 focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       {mobileNavOpen && (
         <div
           className="fixed inset-0 z-30 bg-slate-900/30 backdrop-blur-[1px] lg:hidden"
@@ -101,8 +125,8 @@ export function AppLayout() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur sm:px-6">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -117,15 +141,65 @@ export function AppLayout() {
             </span>
           </div>
 
-          <ConnectionStatusBadge
-            state={health.state}
-            onRefresh={() => void health.refresh()}
-          />
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Simple / Expert Mode Toggle */}
+            <div
+              className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-0.5 text-xs"
+              role="group"
+              aria-label="Interface complexity mode"
+            >
+              <button
+                type="button"
+                aria-pressed={!isExpert}
+                onClick={() => setMode("simple")}
+                className={`rounded-lg px-2.5 py-1 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  !isExpert
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                Simple
+              </button>
+              <button
+                type="button"
+                aria-pressed={isExpert}
+                onClick={() => setMode("expert")}
+                className={`rounded-lg px-2.5 py-1 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  isExpert
+                    ? "bg-slate-900 text-white shadow-sm"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                Expert
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setTourOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              title="Open 4-step walkthrough"
+            >
+              <Compass className="h-3.5 w-3.5 text-indigo-600" />
+              <span className="hidden md:inline">Quick Tour</span>
+            </button>
+
+            <ConnectionStatusBadge
+              state={health.state}
+              onRefresh={() => void health.refresh()}
+            />
+          </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-7 sm:px-6">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-6xl flex-1 px-4 py-7 focus:outline-none sm:px-6"
+        >
           <Outlet context={health} />
         </main>
+
+        <FirstVisitTour open={tourOpen} onClose={() => setTourOpen(false)} />
       </div>
     </div>
   );

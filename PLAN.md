@@ -1,7 +1,7 @@
 # CaseChronicle — Engineering & Product Plan
 
-**Tagline:** *"Turn scattered digital records into one clear, traceable investigation timeline."*  
-**Problem Statement:** FOR02 — Digital Crime Timeline Reconstructor (ForensicTech)  
+**Tagline:** *"Turn scattered digital records into one clear, traceable investigation timeline."*
+**Problem Statement:** FOR02 — Digital Crime Timeline Reconstructor (ForensicTech)
 **Hackathon:** Hackday 2.0
 
 ---
@@ -76,13 +76,13 @@ SQLAlchemy 2.x declarative models with UUID primary keys (stored portably across
 
 ### Entities
 1. **`investigation_cases` (`InvestigationCase`)**
-   - `id` (UUID, PK), `case_number` (String, unique, indexed), `title` (String), `description` (Text, nullable), `status` (String: `open` | `in_review` | `closed`), `default_timezone` (String, default `UTC`), `created_at`, `updated_at`.
+   - `id` (UUID, PK), `case_number` (String, unique, indexed), `title` (String), `description` (Text, nullable), `status` (String: `open` | `in_review` | `closed` | `archived`), `default_timezone` (String, default `UTC`), `created_at`, `updated_at`, `archived_at`.
 2. **`evidence_files` (`EvidenceFile`)**
    - `id` (UUID, PK), `case_id` (UUID, FK -> `investigation_cases.id`), `original_filename` (String), `stored_path` (String), `file_format` (String: `csv` | `json`), `file_size_bytes` (BigInteger), `sha256_hash` (String(64), indexed), `upload_status` (String), `total_records` (Integer), `valid_records` (Integer), `invalid_records` (Integer), `uploaded_at`.
 3. **`field_mappings` (`FieldMapping`)**
-   - `id` (UUID, PK), `evidence_file_id` (UUID, FK -> `evidence_files.id`), `mapping_json` (JSON), `detected_headers_json` (JSON), `source_timezone` (String), `is_confirmed` (Boolean), `created_at`, `updated_at`.
+   - `id` (UUID, PK), `evidence_file_id` (UUID, FK -> `evidence_files.id`), `mapping_json` (JSON), `detected_headers_json` (JSON), `suggestions_json` (JSON), `source_timezone` (String, nullable), `timestamp_format` (String: `iso_or_text` | `unix_seconds` | `unix_milliseconds`, nullable), `is_confirmed` (Boolean), `confirmed_at` (DateTime, nullable), `created_at`, `updated_at`.
 4. **`events` (`Event`)**
-   - `id` (UUID, PK), `case_id` (UUID, FK), `evidence_file_id` (UUID, FK), `record_index` (Integer), `raw_timestamp` (String), `normalized_timestamp_utc` (DateTime(timezone=True), indexed, nullable if invalid), `parse_status` (String: `valid` | `invalid_timestamp` | `invalid_record`), `parse_error` (Text, nullable), `event_type` (String, nullable), `actor_identifier` (String, nullable), `target_identifier` (String, nullable), `summary` (Text, nullable), `raw_record_json` (JSON), `duplicate_group_id` (String, nullable, indexed), `created_at`.
+   - `id` (UUID, PK), `case_id` (UUID, FK), `evidence_file_id` (UUID, FK), `record_index` (Integer), `raw_timestamp` (String), `normalized_timestamp_utc` (UTCDateTime, indexed, nullable if invalid), `source_timezone_used` (String, nullable), `timestamp_status` (String: `valid` | `missing` | `invalid` | `timezone_required` | `ambiguous_dst` | `nonexistent_dst`), `parse_status` (String: `valid` | `missing_timestamp` | `invalid_timestamp` | `timezone_required` | `ambiguous_dst` | `nonexistent_dst` | `invalid_record`), `parse_error` (Text, nullable), `event_type` (String, nullable), `actor_identifier` (String, nullable), `target_identifier` (String, nullable), `source_ip` (String, nullable), `device_identifier` (String, nullable), `transaction_id` (String, nullable), `external_event_id` (String, nullable), `summary` (Text, nullable), `raw_record_json` (JSON), `duplicate_group_id` (String, nullable, indexed), `created_at`.
 5. **`entities` (`Entity`) & `event_entities` (`EventEntity`)**
    - `Entity`: `id` (UUID, PK), `case_id` (UUID, FK), `entity_type` (String: `user` | `target` | `ip` | `device` | `transaction`), `identifier_value` (String, indexed), `display_label` (String, nullable), `event_count` (Integer), `first_seen_utc` (DateTime(timezone=True), nullable), `last_seen_utc` (DateTime(timezone=True), nullable), `created_at`.
    - `EventEntity`: `id` (UUID, PK), `case_id` (UUID, FK), `entity_id` (UUID, FK), `event_id` (UUID, FK), `role` (String), `created_at`.
@@ -226,10 +226,62 @@ backend/
 - [x] Frontend `Export PDF Report` action in `CaseWorkspacePage` with browser file download and status feedback.
 
 ### Phase 7 — Beginner-Friendly UI/UX Transformation (Completed)
-- [x] Plain-English product identity ("Understand your digital evidence. One clear story at a time.") across a light SaaS palette (white/slate surfaces with blue, violet, teal, and coral accents).
-- [x] Redesigned `LandingPage`, `DashboardPage`, `CasesPage`, `HowItWorksPage`, `AppLayout`, and `CaseFormModal` with beginner onboarding, SVG workflow illustration, and functional `Explore Demo` workflow (`demoService.ts`) backed by real case creation & evidence upload APIs.
-- [x] Redesigned `CaseWorkspacePage` with 7 clear tabs (`Overview` with 5-step live progress tracker + Next Recommended Action, `Uploaded Files` with drag-and-drop intake + expandable SHA-256 fingerprint, `Timeline`, `Connections & Insights`, `Records Needing Attention`, `Activity History`, and `Reports`).
-- [x] Redesigned `EvidencePipelinePanel`, `TimelinePanel` (visual chronological event cards + friendly activity filters + `activity_category` backend filter), `InvalidRecordsPanel`, `CorrelationFindingsPanel` (3 plain-English categories + review/notes workflow), and `RawEventInspectorModal`, plus optional backend sample value previews (`FieldMappingResponse.sample_values`), case summary metrics (`CaseResponse`), and plain-English ReportLab PDF headers.
+- [x] Plain-English product identity across a light SaaS palette, redesigned landing/dashboard/cases/workspace tabs, `demoService.ts`, sample values, and plain-English PDF headers.
+
+### Winning Upgrade Plan — Phased Execution Status
+- [x] **Phase A — Audit & Fixes:** Committed `demo-evidence/casechronicle_full_demo.json`, fixed duplicate signature (excluded `external_event_id` so identical cross-row exports like `Q004`/`Q005` group cleanly while `FULL014`/`FULL015` stay distinct), fixed SQLite/browser UTC serialization (`UTCDateTime` TypeDecorator + `parseUtcDate`), added confirmed Unix epoch seconds/ms timestamp normalization (`FieldMapping.timestamp_format` via Alembic `a1b2c3d4e5f6`), and aligned docs/statuses (`30` tests baseline, now `32` tests passing).
+- [x] **Phase B — Quick Import & One-Click Demo Loader:** Created `quick_import_service.py`, `POST /api/v1/cases/{case_id}/quick-import`, `QuickImportPanel.tsx`, `TimezonePicker.tsx` ("Where did this happen?" + browser timezone suggestion), `demo_service.py`, and `POST /api/v1/demo/load`, with recorded assumptions surfaced in UI, `AuditLog`, and PDF exports.
+- [x] **Phase C — Plain-Language UX & Simple/Expert Mode:** Created `glossary.ts`, `InfoTip.tsx`, `useExpertMode.tsx` (`Simple / Expert` toggle persisted in `localStorage`), `friendlyErrors.ts`, `WhatAmILookingAt.tsx` collapsible guides across every tab, persistent `Upload -> Build timeline -> Explore -> Review -> Export` progress bar, and 4-step `FirstVisitTour.tsx`.
+- [x] **Phase D — Visual Investigation Experience:** Created `/cases/{id}/timeline/overview` (capped at 5,000 events with `group_by=user|ip|device|source`, quiet gaps, and date x hour heatmap), `/cases/{id}/graph` (deterministic 3-column identifier graph capped at 60 nodes + Show More + non-identity disclaimer), `/cases/{id}/story` (deterministic session paragraphs grouped by account on 30-min gaps), and integrated `SwimlaneTimeline.tsx`, `ActivityHeatmap.tsx`, `StoryView.tsx`, and `ConnectionGraph.tsx` (`34` tests passing).
+- [x] **Phase E — Explainable Pattern Detection:** Created `rules_service.py` with all 8 deterministic rules (`R1` Many addresses, `R2` Shared device, `R3` Transaction without login, `R4` Activity after logout, `R5` Activity burst, `R6` Quiet gap, `R7` Outside working hours, `R8` Access then download), integrated with `_upsert_finding` to preserve review state, added `InvestigationCase.analysis_settings_json` (Alembic `b2c3d4e5f6a7`), `GET`/`PUT /cases/{id}/rule-settings`, `RulesSettingsPanel.tsx`, and 8 focused per-rule backend tests.
+- [x] **Phase F — Investigator Tools & PDF Upgrades:** Added clock-offset correction (`FieldMapping.clock_offset_seconds` applied post-UTC conversion while preserving `raw_timestamp`), Key Events / `EventBookmark` (`GET/POST/DELETE /cases/{id}/bookmarks`, `KeyEventsPanel.tsx`, timeline/swimlane star buttons), quick timeline filter chips (`cross_source_only`, `flagged_by_rule_only`, `bookmarked_only`), CSV/JSON filtered exports (`GET /cases/{id}/timeline/export`), bulk integrity verify (`POST /cases/{id}/evidence/verify` + `scripts/tamper_demo.py`), additional formats (`;` CSV delimiter detection, `.tsv`, `.jsonl`, nested JSON dotted flattening), and dual-mode (`full` / `short`) ReportLab PDFs with activity-by-hour `VerticalBarChart`, TOC, bookmarks, integrity summary, and glossary.
+- [x] **Phase G — Extended Demo Data, README, Startup, CI & Scale:** Added 4-file multi-format fictional story dataset (`demo-evidence/story_*` triggering `R1`–`R8`, naive & Unix epochs, nested JSONL, cross-source duplicate, and 3 quarantined rows) wired into `/demo/load` + `test_demo_e2e.py`, added `run.ps1`, `.github/workflows/ci.yml`, `scripts/generate_large_dataset.py` (isolated 50k CSV `4.08 MB` benchmark verifying 5,000-event overview cap), accessibility enhancements (`AppLayout.tsx`, `CaseWorkspacePage.tsx`), and upgraded `README.md` (`45` backend pytest tests passing prior to latest modal Escape edits).
+
+---
+
+## PAUSED — RESUME FROM THIS EXACT POINT
+
+> **Checkpoint timestamp:** `2026-12-19 21:44 IST`
+> **Git branch:** `main` (uncommitted working-tree changes preserved; no commits or pushes made)
+> **Database & uploads:** `backend/casechronicle.db` (`alembic_version = b2c3d4e5f6a7`, `5` cases, `14` evidence files including pre-existing user cases + demo/QA cases) and `backend/uploads/` preserved intact.
+
+### 1. Browser QA Status (`http://127.0.0.1:5180` -> backend `http://127.0.0.1:8010`)
+- **All 15 browser QA steps executed & passed (prior to final `Escape`-key edits):**
+  1. **Landing page (`/`):** Passed desktop (`1280x800`) and mobile (`390x844`: `375.2px <= 390px`), `0` overflow.
+  2. **Try the Demo & Quick Tour:** Passed loading real fictional sample case (`4` files, `23` events, `3` needing attention, `23` findings). Found one modal UX gap: `Escape` key did not dismiss `FirstVisitTour`.
+  3. **Dashboard (`/dashboard`) & My Investigations (`/cases`):** Passed desktop and mobile after fix (`375.2px <= 390px`, Recent Investigations cards `309.6px` inside `390px` viewport).
+  4. **Investigation Overview tab:** Passed 5-step progress bar, collapsible guide, Story View record links, and `Original Record Details` modal (`role="dialog"`, `aria-modal="true"`).
+  5. **Uploaded Files & Quick Import:** Passed `"Verify all files"` (`All 4 file(s) verified OK`), `Preview`, and Quick Import (`casechronicle_full_demo.json` -> `18` checked, `16` ready, `2` needing attention).
+  6. **Timeline & Event Details:** Passed search, filters, quick chips, sort toggle, Simple/Expert mode toggle, and Raw Record modal.
+  7. **Swimlane Timeline:** Passed all 4 groupings, UTC/IST clock toggle, and desktop/mobile checks. Fixed earlier tick collision and dot occlusion: all 4 X-axis ticks (`MM-DD HH:mm`) had `0` overlap and `>= +8px` right margin in both UTC and `Asia/Kolkata`, and clustered `maya_r` dots staggered vertically (`50%`, `28%`, `72%`) and were individually clickable.
+  8. **Activity Heatmap:** Passed 24-hour grid rendering, hover count updates, and mobile containment.
+  9. **Connections & Insights:** Passed A/B/C/D rule sections, review note persistence across reload, and mobile containment.
+  10. **Connection Graph:** Passed SVG columns, non-identity disclaimer, node click drilldown, and mobile inner `.overflow-x-auto` containment (`309.6px` container).
+  11. **Records Needing Attention:** Passed `3` quarantined demo records with plain-English explanations and raw record toggle.
+  12. **Key Events & Bookmarks:** Passed starring, note save/persistence across reload, and removal.
+  13. **Rules Settings:** Passed R1–R8 threshold update, Save Thresholds, Reset Defaults (`R1=3`), and re-analysis.
+  14. **Activity History:** Passed chronological audit log entries and expandable JSON details.
+  15. **PDF Reports (`short` & `full`), CSV/JSON Exports, & `CaseFormModal`:** Passed both PDF downloads, CSV/JSON timeline downloads, and `CaseFormModal` `role="dialog"` / Tab focus check (`0` console HUD errors, `0` failed buffered HTTP requests).
+
+### 2. Defects Fixed During QA & Exact Files Modified
+1. **Mobile (`390x844`) Horizontal Overflow:** Fixed in `frontend/src/layouts/AppLayout.tsx`, `frontend/src/components/Card.tsx`, `frontend/src/pages/DashboardPage.tsx`, `frontend/src/components/CorrelationFindingsPanel.tsx`, and `frontend/src/pages/CaseWorkspacePage.tsx` (re-verified in browser: `0` overflow at `390x844`).
+2. **Swimlane X-Axis Tick Collision & Dot Stacking:** Fixed in `frontend/src/components/SwimlaneTimeline.tsx` (re-verified in browser at `1280x800` and `390x844`).
+3. **Modal ARIA Roles & `Escape` Dismissal:** Added `role="dialog"`, `aria-modal="true"`, `aria-labelledby` in `frontend/src/components/RawEventInspectorModal.tsx` and `frontend/src/components/CaseFormModal.tsx` (verified in browser), AND subsequently added `Escape` keydown listeners to `frontend/src/components/FirstVisitTour.tsx`, `frontend/src/components/RawEventInspectorModal.tsx`, and `frontend/src/components/CaseFormModal.tsx`.
+
+### 3. Untested / Remaining Work After Checkpoint
+- **Modal `Escape` key re-verification (browser):** Interrupted cleanly on pause before completion — test pressing `Escape` on `FirstVisitTour`, `CaseFormModal`, and `RawEventInspectorModal` in a live browser.
+- **Post-final-edit checks (MUST run tomorrow before claiming green):** Re-run `npx tsc -b`, `npm run build` in `frontend/`, and `.\.venv\Scripts\pytest.exe -v` in `backend/` because `FirstVisitTour.tsx`, `RawEventInspectorModal.tsx`, and `CaseFormModal.tsx` were edited after the previous build/test runs.
+- **Update `PLAN.md`:** Replace this pause section with final verified results once tomorrow's checks pass.
+
+### 4. Exact Port & Startup State Tomorrow
+- **QA temporary servers stopped:** Ports `8010` and `5180` were stopped cleanly.
+- **Pre-existing listener noted:** Port `8000` had an older user-started `python` process listening (PID `20064`, left untouched). Port `5173` was free at pause time.
+- **How to resume tomorrow (PowerShell from repo root):**
+  - If port `8000` is free (stop older PID `20064` if desired): run `.\run.ps1` (starts backend on `127.0.0.1:8000` and frontend on `127.0.0.1:5173`).
+  - Or run isolated QA ports without touching `8000`:
+    - Terminal 1 (Backend on `8010`): `$env:CORS_ORIGINS="http://127.0.0.1:5180,http://localhost:5180"; cd backend; .\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8010`
+    - Terminal 2 (Frontend on `5180`): `$env:VITE_API_BASE_URL="http://127.0.0.1:8010/api/v1"; cd frontend; npm run dev -- --host 127.0.0.1 --port 5180`
+- **Exact first task tomorrow:** Run `cd frontend; npx tsc -b; npm run build`, verify `Escape` key dismissal on all 3 modals in the browser at `http://127.0.0.1:5180` (or `:5173`), run `cd backend; .\.venv\Scripts\pytest.exe -v`, and record final results in `PLAN.md`.
 
 ---
 

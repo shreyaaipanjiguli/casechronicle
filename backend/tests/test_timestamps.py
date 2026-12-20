@@ -57,3 +57,31 @@ def test_ambiguous_and_nonexistent_dst_timestamps() -> None:
     assert nonexist.status == "nonexistent_dst"
     assert nonexist.normalized_timestamp_utc is None
     assert "nonexistent" in (nonexist.error or "").lower()
+
+
+def test_unix_epoch_seconds_and_milliseconds_require_confirmation() -> None:
+    """Verify Unix epoch seconds/ms normalize accurately only after explicit confirmation."""
+    # Never guess silently
+    unconfirmed_sec = normalize_timestamp("1766048400", source_timezone="UTC")
+    assert unconfirmed_sec.status == "invalid"
+    assert "unix" in (unconfirmed_sec.error or "").lower()
+
+    unconfirmed_ms = normalize_timestamp("1766048400000", source_timezone="UTC")
+    assert unconfirmed_ms.status == "invalid"
+    assert "milliseconds" in (unconfirmed_ms.error or "").lower()
+
+    # Explicitly confirmed Unix seconds
+    sec_ok = normalize_timestamp(
+        1766048400, source_timezone=None, timestamp_format="unix_seconds"
+    )
+    assert sec_ok.status == "valid"
+    assert sec_ok.normalized_timestamp_utc == datetime(2025, 12, 18, 9, 0, 0, tzinfo=timezone.utc)
+    assert sec_ok.source_timezone_used == "unix_seconds"
+
+    # Explicitly confirmed Unix milliseconds
+    ms_ok = normalize_timestamp(
+        "1766048400000", source_timezone=None, timestamp_format="unix_milliseconds"
+    )
+    assert ms_ok.status == "valid"
+    assert ms_ok.normalized_timestamp_utc == datetime(2025, 12, 18, 9, 0, 0, tzinfo=timezone.utc)
+    assert ms_ok.source_timezone_used == "unix_milliseconds"

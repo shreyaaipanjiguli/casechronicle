@@ -1,0 +1,5 @@
+event_id,timestamp,event_type,user_id,ip_address,device_id,summary
+FILE001,2026-12-18 10:00:00,file_access,maya_r,192.0.2.10,laptop-maya-01,Opened quarterly budget workbook (naive local IST clock)
+FILE002,2026-12-18 10:06:00,download,maya_r,192.0.2.10,laptop-maya-01,Downloaded exported finance archive 6 minutes later
+FILE003,,file_access,maya_r,192.0.2.10,laptop-maya-01,Missing timestamp test row preserved for review
+FILE004,not-a-valid-date,download,arjun_k,198.51.100.14,laptop-maya-01,Invalid timestamp format preserved for review

@@ -142,6 +142,10 @@ export function EvidencePipelinePanel({
   const [mappingInfo, setMappingInfo] = useState<FieldMappingResponse | null>(null);
   const [draftMapping, setDraftMapping] = useState<Record<string, string>>({});
   const [draftTimezone, setDraftTimezone] = useState<string>("");
+  const [draftTimestampFormat, setDraftTimestampFormat] = useState<
+    "iso_or_text" | "unix_seconds" | "unix_milliseconds" | ""
+  >("");
+  const [draftClockOffsetSeconds, setDraftClockOffsetSeconds] = useState<number>(0);
   const [mappingLoading, setMappingLoading] = useState(false);
   const [mappingSaving, setMappingSaving] = useState(false);
   const [mappingError, setMappingError] = useState<string | null>(null);
@@ -202,6 +206,8 @@ export function EvidencePipelinePanel({
         }
       }
       setDraftTimezone(mapRes.source_timezone ?? "");
+      setDraftTimestampFormat(mapRes.timestamp_format ?? "");
+      setDraftClockOffsetSeconds(mapRes.clock_offset_seconds ?? 0);
     } catch (err) {
       const info = extractApiError(err);
       setPreviewError(info.message);
@@ -234,11 +240,15 @@ export function EvidencePipelinePanel({
       const updated = await saveEvidenceMappings(evidence.id, {
         mapping: draftMapping,
         source_timezone: draftTimezone.trim() || null,
+        timestamp_format: draftTimestampFormat || null,
+        clock_offset_seconds: draftClockOffsetSeconds,
         confirm: true,
       });
       setMappingInfo(updated);
       setDraftMapping({ ...updated.mapping });
       setDraftTimezone(updated.source_timezone ?? "");
+      setDraftTimestampFormat(updated.timestamp_format ?? "");
+      setDraftClockOffsetSeconds(updated.clock_offset_seconds ?? 0);
       setPrepopulatedFromSuggestions(false);
 
       const summary = await validateEvidence(evidence.id);
@@ -657,6 +667,43 @@ export function EvidencePipelinePanel({
                 </div>
               </div>
 
+              {(mappingInfo.unix_timestamp_hint || draftTimestampFormat) && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white">
+                      <AlertTriangle className="h-4 w-4" />
+                    </div>
+                    <div className="flex-1 space-y-2">
+                      <label className="block text-sm font-bold text-slate-900">
+                        Numeric timestamp detected — confirm how to read these numbers
+                      </label>
+                      <p className="text-xs leading-relaxed text-slate-700">
+                        {mappingInfo.unix_timestamp_hint
+                          ? mappingInfo.unix_timestamp_hint.explanation
+                          : "Choose whether your numeric timestamps represent seconds or milliseconds since 1970 (Unix epoch). We never guess numeric timestamp units silently."}
+                      </p>
+                      <select
+                        value={draftTimestampFormat}
+                        onChange={(e) =>
+                          setDraftTimestampFormat(
+                            e.target.value as
+                              | "iso_or_text"
+                              | "unix_seconds"
+                              | "unix_milliseconds"
+                              | ""
+                          )
+                        }
+                        className="w-full max-w-md rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-100"
+                      >
+                        <option value="">Standard date/time text (ISO, CSV dates)</option>
+                        <option value="unix_seconds">Unix epoch seconds (10 digits, e.g. 1766048400)</option>
+                        <option value="unix_milliseconds">Unix epoch milliseconds (13 digits, e.g. 1766048400000)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Collapsible Advanced Settings */}
               <div className="rounded-2xl border border-slate-200 bg-slate-50/60">
                 <button
@@ -677,6 +724,34 @@ export function EvidencePipelinePanel({
 
                 {showAdvancedMapping && (
                   <div className="space-y-4 border-t border-slate-200/80 p-4 text-xs">
+                    <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                      <label className="block font-semibold text-slate-800">
+                        Clock Offset Correction (optional, seconds)
+                      </label>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        Only change this if you know the recording device&apos;s clock was fast or slow (e.g., enter{" "}
+                        <code className="font-mono">-300</code> if the clock ran 5 minutes fast). Original timestamps remain unchanged.
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center gap-3">
+                        <input
+                          type="number"
+                          min={-86400}
+                          max={86400}
+                          value={draftClockOffsetSeconds}
+                          onChange={(e) =>
+                            setDraftClockOffsetSeconds(Number(e.target.value) || 0)
+                          }
+                          className="w-36 rounded-lg border border-slate-200 px-3 py-1.5 font-mono text-xs text-slate-900"
+                        />
+                        {draftClockOffsetSeconds !== 0 && (
+                          <span className="font-medium text-indigo-700">
+                            Will {draftClockOffsetSeconds > 0 ? "add" : "subtract"}{" "}
+                            {Math.abs(draftClockOffsetSeconds / 60).toFixed(1)} minute(s) after UTC conversion
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
                     {mappingInfo.reusable_mappings.length > 0 && (
                       <div>
                         <div className="mb-2 font-semibold text-slate-700">

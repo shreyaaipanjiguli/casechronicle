@@ -12,6 +12,7 @@ export interface EvidenceFile {
   valid_records: number;
   invalid_records: number;
   uploaded_at: string;
+  clock_offset_seconds?: number;
   integrity_note: string;
 }
 
@@ -56,6 +57,13 @@ export interface ReusableMappingHint {
   overlap_count: number;
 }
 
+export interface UnixTimestampHint {
+  suggested_format: "unix_seconds" | "unix_milliseconds";
+  sample_raw: string;
+  sample_utc_preview: string;
+  explanation: string;
+}
+
 export interface FieldMappingResponse {
   evidence_id: string;
   detected_headers: string[];
@@ -63,6 +71,9 @@ export interface FieldMappingResponse {
   suggestions: Record<string, FieldSuggestionItem>;
   mapping: Record<string, string>;
   source_timezone: string | null;
+  timestamp_format?: "iso_or_text" | "unix_seconds" | "unix_milliseconds" | null;
+  clock_offset_seconds?: number;
+  unix_timestamp_hint?: UnixTimestampHint | null;
   is_confirmed: boolean;
   confirmed_at: string | null;
   reusable_mappings: ReusableMappingHint[];
@@ -72,6 +83,8 @@ export interface FieldMappingResponse {
 export interface FieldMappingUpdatePayload {
   mapping: Record<string, string | null>;
   source_timezone: string | null;
+  timestamp_format?: "iso_or_text" | "unix_seconds" | "unix_milliseconds" | null;
+  clock_offset_seconds?: number;
   confirm: boolean;
 }
 

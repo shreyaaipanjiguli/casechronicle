@@ -12,8 +12,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { Card } from "./Card";
+import { ConnectionGraph } from "./ConnectionGraph";
 import { EmptyState } from "./EmptyState";
 import { RawEventInspectorModal } from "./RawEventInspectorModal";
+import { RulesSettingsPanel } from "./RulesSettingsPanel";
 import { StatusPill, type StatusTone } from "./StatusPill";
 import { extractApiError } from "../services/apiClient";
 import {
@@ -23,6 +25,7 @@ import {
   listCaseFindings,
   reviewFinding,
 } from "../services/timelineService";
+import { getConnectionGraph } from "../services/visualsService";
 import type {
   CaseAnalysisResponse,
   EntityDetailResponse,
@@ -30,6 +33,7 @@ import type {
   FindingResponse,
   FindingReviewStatus,
 } from "../types/timeline";
+import type { ConnectionGraphResponse } from "../types/visuals";
 import { formatUtcTimestamp } from "../utils/formatters";
 
 interface CorrelationFindingsPanelProps {
@@ -75,6 +79,15 @@ function describeFindingGuidance(f: FindingResponse): {
         "Review the linked events to see how they relate in time. Remember: a shared IP address or device is a helpful clue—it does not prove the same person was involved.",
     };
   }
+  if (f.finding_type.startsWith("pattern_rule_")) {
+    const ruleId = String(f.details_json?.rule_id ?? "Rule");
+    return {
+      noticed: f.title,
+      groupedWhy: `Deterministic rule ${ruleId} checked chronological event timestamps and matching identifiers against configured thresholds.`,
+      nextCheck:
+        "Inspect the supporting records linked below to verify context. This is a pattern to review, not evidence of wrongdoing.",
+    };
+  }
   return {
     noticed: f.title,
     groupedWhy:
@@ -104,17 +117,21 @@ export function CorrelationFindingsPanel({
 
   const [notesDraft, setNotesDraft] = useState<Record<string, string>>({});
   const [savingFindingId, setSavingFindingId] = useState<string | null>(null);
+  const [graph, setGraph] = useState<ConnectionGraphResponse | null>(null);
+  const [graphLimit, setGraphLimit] = useState(60);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [ents, fnds] = await Promise.all([
+      const [ents, fnds, graphRes] = await Promise.all([
         listCaseEntities(caseId),
         listCaseFindings(caseId),
+        getConnectionGraph(caseId, graphLimit),
       ]);
       setEntities(ents);
       setFindings(fnds);
+      setGraph(graphRes);
       const nextNotes: Record<string, string> = {};
       for (const f of fnds) {
         nextNotes[f.id] = f.reviewer_notes ?? "";
@@ -125,7 +142,7 @@ export function CorrelationFindingsPanel({
     } finally {
       setLoading(false);
     }
-  }, [caseId]);
+  }, [caseId, graphLimit]);
 
   useEffect(() => {
     void loadData();
@@ -183,10 +200,14 @@ export function CorrelationFindingsPanel({
   const repeatedActivityFindings = findings.filter(
     (f) => f.finding_type === "duplicate_event"
   );
+  const patternFindings = findings.filter((f) =>
+    f.finding_type.startsWith("pattern_rule_")
+  );
   const dateIssueFindings = findings.filter(
     (f) =>
       f.finding_type !== "shared_identifier_cluster" &&
-      f.finding_type !== "duplicate_event"
+      f.finding_type !== "duplicate_event" &&
+      !f.finding_type.startsWith("pattern_rule_")
   );
 
   function renderFindingCard(f: FindingResponse) {
@@ -240,6 +261,31 @@ export function CorrelationFindingsPanel({
             </p>
           </div>
         </div>
+
+        {Array.isArray(f.details_json?.event_ids) &&
+          (f.details_json?.event_ids as string[]).length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500">
+                Supporting records:
+              </span>
+              {(f.details_json.event_ids as string[]).slice(0, 6).map((evId, idx) => (
+                <button
+                  key={evId}
+                  type="button"
+                  onClick={() => setInspectingEventId(evId)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50"
+                >
+                  <Eye className="h-3 w-3" />
+                  <span>Record {idx + 1}</span>
+                </button>
+              ))}
+              {(f.details_json.event_ids as string[]).length > 6 && (
+                <span className="text-[11px] text-slate-500">
+                  +{(f.details_json.event_ids as string[]).length - 6} more
+                </span>
+              )}
+            </div>
+          )}
 
         {/* Review Controls & Investigator Notes */}
         <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
@@ -373,6 +419,14 @@ export function CorrelationFindingsPanel({
         </div>
       </Card>
 
+      {/* Visual Connection Map */}
+      <ConnectionGraph
+        graph={graph}
+        loading={loading}
+        onSelectEntity={(id) => void handleSelectEntity(id)}
+        onShowMore={() => setGraphLimit((prev) => prev + 60)}
+      />
+
       {loading ? (
         <Card>
           <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-600">
@@ -403,7 +457,7 @@ export function CorrelationFindingsPanel({
                       key={ent.id}
                       type="button"
                       onClick={() => void handleSelectEntity(ent.id)}
-                      className={`rounded-2xl border p-4 text-left transition hover:border-indigo-300 hover:shadow-sm ${
+                      className={`min-w-0 rounded-2xl border p-4 text-left transition hover:border-indigo-300 hover:shadow-sm ${
                         selectedEntity?.entity.id === ent.id
                           ? "border-indigo-400 bg-indigo-50/50"
                           : "border-slate-200/80 bg-slate-50/40"
@@ -551,8 +605,29 @@ export function CorrelationFindingsPanel({
               </div>
             )}
           </Card>
+
+          {/* D. Explainable Pattern Alerts (R1-R8) */}
+          <Card
+            title="D. Patterns to Review (Rules R1–R8)"
+            subtitle="Deterministic rules checking timing patterns, bursts, quiet gaps, shared devices, and off-hours activity"
+          >
+            {patternFindings.length === 0 ? (
+              <p className="text-sm text-slate-500">
+                No pattern alerts triggered under the current rule thresholds.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {patternFindings.map(renderFindingCard)}
+              </div>
+            )}
+          </Card>
         </>
       )}
+
+      <RulesSettingsPanel
+        caseId={caseId}
+        onSettingsUpdated={onAnalysisCompleted}
+      />
 
       <RawEventInspectorModal
         eventId={inspectingEventId}

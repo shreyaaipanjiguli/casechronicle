@@ -24,6 +24,7 @@ from app.schemas.evidence import (
     ImportSummaryResponse,
     PreviewRecordItem,
     ReusableMappingHint,
+    UnixTimestampHint,
     ValidationRecordDiagnostic,
     ValidationSummaryResponse,
 )
@@ -36,6 +37,7 @@ from app.services.mapping_service import (
 from app.services.parsing_service import ParsedEvidenceResult, parse_evidence_bytes
 from app.services.timestamp_service import (
     COMMON_INVESTIGATION_TIMEZONES,
+    detect_unix_timestamp_hint,
     normalize_timestamp,
 )
 from app.utils.hashing import compute_sha256_bytes
@@ -262,6 +264,16 @@ async def upload_evidence_files(
     )
 
 
+def _to_evidence_file_response(db: Session, evidence: EvidenceFile) -> EvidenceFileResponse:
+    res = EvidenceFileResponse.model_validate(evidence)
+    mapping_row = db.scalar(
+        select(FieldMapping).where(FieldMapping.evidence_file_id == evidence.id)
+    )
+    if mapping_row is not None:
+        res.clock_offset_seconds = mapping_row.clock_offset_seconds or 0
+    return res
+
+
 def list_case_evidence(db: Session, case_id: uuid.UUID) -> list[EvidenceFileResponse]:
     """List all evidence files associated with a case."""
     get_case_or_404(db, case_id)
@@ -271,13 +283,13 @@ def list_case_evidence(db: Session, case_id: uuid.UUID) -> list[EvidenceFileResp
         .order_by(EvidenceFile.uploaded_at.desc())
     )
     items = list(db.scalars(stmt).all())
-    return [EvidenceFileResponse.model_validate(item) for item in items]
+    return [_to_evidence_file_response(db, item) for item in items]
 
 
 def get_evidence_detail(db: Session, evidence_id: uuid.UUID) -> EvidenceFileResponse:
     """Return metadata for a single preserved evidence file."""
     evidence = get_evidence_or_404(db, evidence_id)
-    return EvidenceFileResponse.model_validate(evidence)
+    return _to_evidence_file_response(db, evidence)
 
 
 def _load_and_parse_preserved_evidence(evidence: EvidenceFile) -> ParsedEvidenceResult:
@@ -422,6 +434,16 @@ def get_evidence_mappings(db: Session, evidence_id: uuid.UUID) -> FieldMappingRe
         for k, v in (mapping_row.suggestions_json or {}).items()
     }
 
+    ts_col = (mapping_row.mapping_json or {}).get("timestamp") or (
+        suggestions["timestamp"].source_field if "timestamp" in suggestions else None
+    )
+    unix_hint_raw = (
+        detect_unix_timestamp_hint(sample_values.get(ts_col, []))
+        if ts_col
+        else None
+    )
+    unix_hint = UnixTimestampHint(**unix_hint_raw) if unix_hint_raw else None
+
     return FieldMappingResponse(
         evidence_id=evidence.id,
         detected_headers=mapping_row.detected_headers_json,
@@ -429,6 +451,9 @@ def get_evidence_mappings(db: Session, evidence_id: uuid.UUID) -> FieldMappingRe
         suggestions=suggestions,
         mapping=mapping_row.mapping_json or {},
         source_timezone=mapping_row.source_timezone,
+        timestamp_format=mapping_row.timestamp_format,
+        clock_offset_seconds=mapping_row.clock_offset_seconds or 0,
+        unix_timestamp_hint=unix_hint,
         is_confirmed=mapping_row.is_confirmed,
         confirmed_at=mapping_row.confirmed_at,
         reusable_mappings=reusable,
@@ -459,6 +484,8 @@ def save_evidence_mappings(
 
     mapping_row.mapping_json = clean_mapping
     mapping_row.source_timezone = clean_tz
+    mapping_row.timestamp_format = payload.timestamp_format
+    mapping_row.clock_offset_seconds = payload.clock_offset_seconds
     mapping_row.is_confirmed = payload.confirm
     mapping_row.confirmed_at = utc_now() if payload.confirm else None
 
@@ -475,6 +502,8 @@ def save_evidence_mappings(
             "evidence_file_id": str(evidence.id),
             "mapping": clean_mapping,
             "source_timezone": clean_tz,
+            "timestamp_format": payload.timestamp_format,
+            "clock_offset_seconds": payload.clock_offset_seconds,
             "is_confirmed": payload.confirm,
         },
     )
@@ -521,6 +550,8 @@ def _evaluate_evidence_records(
     mapping: dict[str, str],
     source_timezone: str | None,
     is_mapping_confirmed: bool,
+    timestamp_format: str | None = None,
+    clock_offset_seconds: int = 0,
 ) -> tuple[ValidationSummaryResponse, list[_EvaluatedRecord]]:
     """Run deterministic parsing + timestamp normalization across every record."""
     parsed = _load_and_parse_preserved_evidence(evidence)
@@ -582,7 +613,12 @@ def _evaluate_evidence_records(
             continue
 
         raw_ts_val = rec.raw_record.get(timestamp_col)
-        ts_res = normalize_timestamp(raw_ts_val, source_timezone=source_timezone)
+        ts_res = normalize_timestamp(
+            raw_ts_val,
+            source_timezone=source_timezone,
+            timestamp_format=timestamp_format,
+            clock_offset_seconds=clock_offset_seconds,
+        )
 
         if ts_res.status == "valid":
             valid_count += 1
@@ -675,6 +711,8 @@ def validate_evidence_processing(
     evidence_id: uuid.UUID,
     draft_mapping: dict[str, str | None] | None = None,
     draft_timezone: str | None = None,
+    draft_timestamp_format: str | None = None,
+    draft_clock_offset_seconds: int | None = None,
 ) -> ValidationSummaryResponse:
     """Compute a dry-run validation summary before importing events."""
     evidence = get_evidence_or_404(db, evidence_id)
@@ -723,6 +761,16 @@ def validate_evidence_processing(
         mapping=clean_mapping,
         source_timezone=clean_tz,
         is_mapping_confirmed=is_confirmed,
+        timestamp_format=(
+            draft_timestamp_format
+            if draft_timestamp_format is not None
+            else mapping_row.timestamp_format
+        ),
+        clock_offset_seconds=(
+            draft_clock_offset_seconds
+            if draft_clock_offset_seconds is not None
+            else (mapping_row.clock_offset_seconds or 0)
+        ),
     )
     return summary
 
@@ -749,6 +797,8 @@ def import_evidence_events(db: Session, evidence_id: uuid.UUID) -> ImportSummary
         mapping=dict(mapping_row.mapping_json),
         source_timezone=mapping_row.source_timezone,
         is_mapping_confirmed=mapping_row.is_confirmed,
+        timestamp_format=mapping_row.timestamp_format,
+        clock_offset_seconds=mapping_row.clock_offset_seconds or 0,
     )
 
     if summary.requires_timezone_selection:
@@ -810,6 +860,7 @@ def import_evidence_events(db: Session, evidence_id: uuid.UUID) -> ImportSummary
             "valid_records": summary.valid_records,
             "invalid_records": summary.invalid_records,
             "source_timezone": mapping_row.source_timezone,
+            "clock_offset_seconds": mapping_row.clock_offset_seconds or 0,
         },
     )
 
@@ -817,7 +868,7 @@ def import_evidence_events(db: Session, evidence_id: uuid.UUID) -> ImportSummary
     db.refresh(evidence)
 
     return ImportSummaryResponse(
-        evidence=EvidenceFileResponse.model_validate(evidence),
+        evidence=_to_evidence_file_response(db, evidence),
         validation=summary,
         imported_events_count=len(evaluated),
         valid_events_count=summary.valid_records,

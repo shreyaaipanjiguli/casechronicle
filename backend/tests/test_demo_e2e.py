@@ -108,9 +108,11 @@ def test_demo_evidence_end_to_end_pipeline(client: TestClient) -> None:
     assert an_data["analyzed_events_count"] == 20
     assert an_data["entities_count"] > 0
     assert an_data["findings_total"] > 0
-    assert an_data["duplicate_groups_count"] == 0
+    # quality_test.csv rows Q004 & Q005 share identical UTC timestamp, event_type, user, ip, device
+    assert an_data["duplicate_groups_count"] == 1
+    assert an_data["flagged_duplicate_events_count"] == 2
 
-    # 7. Verify CaseResponse exposes accurate aggregate counts
+    # 7. Verify CaseResponse exposes accurate aggregate counts and timezone-aware UTC strings
     case_after = client.get(f"/api/v1/cases/{case_id}")
     assert case_after.status_code == 200
     case_data = case_after.json()
@@ -119,6 +121,9 @@ def test_demo_evidence_end_to_end_pipeline(client: TestClient) -> None:
     assert case_data["invalid_records_count"] == 2
     assert case_data["entities_count"] == an_data["entities_count"]
     assert case_data["findings_count"] == an_data["findings_total"]
+    assert case_data["created_at"].endswith("Z") or case_data["created_at"].endswith("+00:00")
+    first_ts = tl_all.json()["items"][0]["normalized_timestamp_utc"]
+    assert first_ts.endswith("Z") or first_ts.endswith("+00:00")
 
     # 8. Export PDF report cleanly
     pdf_res = client.post(f"/api/v1/cases/{case_id}/reports/pdf")
@@ -128,15 +133,9 @@ def test_demo_evidence_end_to_end_pipeline(client: TestClient) -> None:
 
 
 def test_full_18_record_demo_dataset_workflow(client: TestClient) -> None:
-    """Verify the 18-record demo dataset: 16 usable events, 2 timestamp issues (FULL016/FULL017), FULL014/FULL015 kept distinct."""
-    full_demo_path = (
-        Path(__file__).resolve().parents[1]
-        / "uploads"
-        / "fc71932b-55ea-40de-b8eb-0ac3725a7d9a"
-        / "9205b452-0aa9-4abf-8ad8-b94fc6657bb6.json"
-    )
-    if not full_demo_path.exists():
-        return
+    """Verify the committed 18-record demo dataset: 16 usable events, 2 timestamp issues (FULL016/FULL017), FULL014/FULL015 kept distinct."""
+    full_demo_path = DEMO_DIR / "casechronicle_full_demo.json"
+    assert full_demo_path.exists(), "Committed fixture demo-evidence/casechronicle_full_demo.json is missing."
 
     case_id = client.post(
         "/api/v1/cases",
@@ -195,5 +194,85 @@ def test_full_18_record_demo_dataset_workflow(client: TestClient) -> None:
     assert an_res["findings_total"] > 0
 
     pdf_res = client.post(f"/api/v1/cases/{case_id}/reports/pdf")
+    assert pdf_res.status_code == 200
+    assert pdf_res.content[:4] == b"%PDF"
+
+
+def test_extended_story_demo_dataset_triggers_all_rules_and_features(client: TestClient) -> None:
+    """Verify the 4-file extended story demo exercises Quick Import, Unix epochs, JSONL, quarantine, R1-R8, duplicates, and integrity verify."""
+    story_files = [
+        ("story_auth_sessions.csv", "text/csv"),
+        ("story_file_activity_naive.csv", "text/csv"),
+        ("story_unix_transactions.csv", "text/csv"),
+        ("story_network_proxy.jsonl", "application/x-ndjson"),
+    ]
+    for name, _ in story_files:
+        assert (DEMO_DIR / name).exists(), f"Missing story demo fixture: {name}"
+
+    case_id = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Extended Multi-Format Story Demo",
+            "description": "Fictional cross-source investigation story covering R1-R8.",
+            "default_timezone": "Asia/Kolkata",
+        },
+    ).json()["id"]
+
+    up_res = client.post(
+        f"/api/v1/cases/{case_id}/evidence",
+        files=[
+            ("files", (name, (DEMO_DIR / name).read_bytes(), mime))
+            for name, mime in story_files
+        ],
+    )
+    assert up_res.status_code == 201
+    uploaded = {item["original_filename"]: item for item in up_res.json()["files"]}
+    assert len(uploaded) == 4
+
+    answers = {
+        uploaded["story_auth_sessions.csv"]["id"]: {"source_timezone": "Asia/Kolkata"},
+        uploaded["story_file_activity_naive.csv"]["id"]: {"source_timezone": "Asia/Kolkata"},
+        uploaded["story_unix_transactions.csv"]["id"]: {
+            "source_timezone": "Asia/Kolkata",
+            "timestamp_format": "unix_seconds",
+        },
+        uploaded["story_network_proxy.jsonl"]["id"]: {"source_timezone": "Asia/Kolkata"},
+    }
+    qi_res = client.post(
+        f"/api/v1/cases/{case_id}/quick-import",
+        json={
+            "evidence_ids": [item["id"] for item in uploaded.values()],
+            "answers": answers,
+            "default_timezone": "Asia/Kolkata",
+        },
+    )
+    assert qi_res.status_code == 200
+    qi_data = qi_res.json()
+    assert qi_data["status"] == "done"
+    assert sum(f["usable_records"] for f in qi_data["files"]) == 23
+    assert sum(f["attention_records"] for f in qi_data["files"]) == 3
+
+    an_res = client.post(f"/api/v1/cases/{case_id}/analyze")
+    assert an_res.status_code == 200
+    an_data = an_res.json()
+    assert an_data["duplicate_groups_count"] >= 1
+
+    findings = client.get(f"/api/v1/cases/{case_id}/findings").json()
+    rule_ids = {
+        (f.get("details_json") or {}).get("rule_id")
+        for f in findings
+        if isinstance(f.get("details_json"), dict) and f["details_json"].get("rule_id")
+    }
+    assert rule_ids == {"R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"}
+
+    inv_res = client.get(f"/api/v1/cases/{case_id}/invalid-records").json()
+    assert inv_res["total"] == 3
+
+    verify_res = client.post(f"/api/v1/cases/{case_id}/evidence/verify").json()
+    assert verify_res["ok_count"] == 4
+    assert verify_res["mismatch_count"] == 0
+    assert verify_res["all_ok"] is True
+
+    pdf_res = client.post(f"/api/v1/cases/{case_id}/reports/pdf?report_mode=full")
     assert pdf_res.status_code == 200
     assert pdf_res.content[:4] == b"%PDF"

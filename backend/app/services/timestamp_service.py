@@ -1,7 +1,8 @@
 """Timezone-aware deterministic timestamp normalization service."""
 
+import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -15,6 +16,20 @@ TimestampStatus = Literal[
     "ambiguous_dst",
     "nonexistent_dst",
 ]
+
+TimestampFormat = Literal["iso_or_text", "unix_seconds", "unix_milliseconds"]
+SUPPORTED_TIMESTAMP_FORMATS: tuple[str, ...] = (
+    "iso_or_text",
+    "unix_seconds",
+    "unix_milliseconds",
+)
+
+_NUMERIC_EPOCH_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
+# Reasonable Unix epoch windows (~2001-09-09 to ~2286-11-20)
+_SECONDS_MIN = 1_000_000_000.0
+_SECONDS_MAX = 9_999_999_999.999
+_MILLIS_MIN = 1_000_000_000_000.0
+_MILLIS_MAX = 9_999_999_999_999.0
 
 # Two distinct sentinel dates used to verify the input string supplies full Y/M/D components.
 _SENTINEL_A = datetime(2000, 1, 1, 0, 0, 0)
@@ -82,15 +97,78 @@ def _parse_datetime_string(raw_str: str) -> datetime | None:
     return dt_a
 
 
+def _parse_numeric_epoch(raw_str: str) -> float | None:
+    if not _NUMERIC_EPOCH_RE.match(raw_str):
+        return None
+    try:
+        val = float(raw_str)
+    except ValueError:
+        return None
+    return val
+
+
+def detect_unix_timestamp_hint(values: list[Any]) -> dict[str, str] | None:
+    """Detect whether non-empty values look like Unix epoch seconds or milliseconds without auto-confirming."""
+    sec_samples: list[str] = []
+    ms_samples: list[str] = []
+    for raw in values[:25]:
+        s = _stringify_raw_timestamp(raw)
+        if not s:
+            continue
+        num = _parse_numeric_epoch(s)
+        if num is None:
+            continue
+        if _MILLIS_MIN <= num <= _MILLIS_MAX:
+            ms_samples.append(s)
+        elif _SECONDS_MIN <= num <= _SECONDS_MAX:
+            sec_samples.append(s)
+
+    if len(ms_samples) >= max(1, len(sec_samples)) and ms_samples:
+        sample = ms_samples[0]
+        preview_dt = datetime.fromtimestamp(float(sample) / 1000.0, tz=timezone.utc)
+        return {
+            "suggested_format": "unix_milliseconds",
+            "sample_raw": sample,
+            "sample_utc_preview": preview_dt.strftime("%Y-%m-%d %H:%M:%S UTC"),
+            "explanation": (
+                f"Value '{sample}' has 13 digits, which matches Unix epoch milliseconds "
+                f"({preview_dt.strftime('%Y-%m-%d %H:%M:%S UTC')}). Confirm before importing."
+            ),
+        }
+    if sec_samples:
+        sample = sec_samples[0]
+        preview_dt = datetime.fromtimestamp(float(sample), tz=timezone.utc)
+        return {
+            "suggested_format": "unix_seconds",
+            "sample_raw": sample,
+            "sample_utc_preview": preview_dt.strftime("%Y-%m-%d %H:%M:%S UTC"),
+            "explanation": (
+                f"Value '{sample}' has 10 digits, which matches Unix epoch seconds "
+                f"({preview_dt.strftime('%Y-%m-%d %H:%M:%S UTC')}). Confirm before importing."
+            ),
+        }
+    return None
+
+
+def _apply_clock_offset(dt: datetime, clock_offset_seconds: int) -> datetime:
+    if not clock_offset_seconds:
+        return dt
+    return dt + timedelta(seconds=clock_offset_seconds)
+
+
 def normalize_timestamp(
     raw_value: Any,
     source_timezone: str | None,
+    *,
+    timestamp_format: TimestampFormat | str | None = None,
+    clock_offset_seconds: int = 0,
 ) -> NormalizedTimestampResult:
     """
-    Normalize a raw timestamp value to UTC with explicit DST and naive-timezone checks.
+    Normalize a raw timestamp value to UTC with explicit DST, Unix unit, and naive-timezone checks.
 
     - Preserves raw string.
     - Respects explicit UTC offsets on aware timestamps.
+    - Requires explicit confirmation for Unix epoch seconds/milliseconds (never guesses numeric units).
     - Never silently assumes a timezone for naive timestamps.
     - Flags missing, invalid, ambiguous DST, and nonexistent DST timestamps explicitly.
     """
@@ -103,6 +181,59 @@ def normalize_timestamp(
             error="Timestamp value is missing.",
         )
 
+    # Explicit Unix epoch seconds or milliseconds mode
+    if timestamp_format in ("unix_seconds", "unix_milliseconds"):
+        num_val = _parse_numeric_epoch(raw_str)
+        if num_val is None:
+            return NormalizedTimestampResult(
+                raw_timestamp=raw_str,
+                normalized_timestamp_utc=None,
+                status="invalid",
+                error=f"Expected numeric {timestamp_format.replace('_', ' ')} value, got '{raw_str}'.",
+            )
+        epoch_seconds = num_val / 1000.0 if timestamp_format == "unix_milliseconds" else num_val
+        if epoch_seconds < 0 or epoch_seconds > 253402300799:
+            return NormalizedTimestampResult(
+                raw_timestamp=raw_str,
+                normalized_timestamp_utc=None,
+                status="invalid",
+                error=f"Numeric timestamp '{raw_str}' is outside valid UTC date range.",
+            )
+        utc_dt = _apply_clock_offset(
+            datetime.fromtimestamp(epoch_seconds, tz=timezone.utc),
+            clock_offset_seconds,
+        )
+        return NormalizedTimestampResult(
+            raw_timestamp=raw_str,
+            normalized_timestamp_utc=utc_dt,
+            status="valid",
+            source_timezone_used=str(timestamp_format),
+        )
+
+    # Unconfirmed bare numeric timestamps must NEVER be silently guessed
+    num_candidate = _parse_numeric_epoch(raw_str)
+    if num_candidate is not None:
+        if _MILLIS_MIN <= num_candidate <= _MILLIS_MAX:
+            return NormalizedTimestampResult(
+                raw_timestamp=raw_str,
+                normalized_timestamp_utc=None,
+                status="invalid",
+                error=(
+                    f"Numeric timestamp '{raw_str}' looks like Unix epoch milliseconds. "
+                    "Please confirm Unix timestamp format explicitly before importing."
+                ),
+            )
+        if _SECONDS_MIN <= num_candidate <= _SECONDS_MAX:
+            return NormalizedTimestampResult(
+                raw_timestamp=raw_str,
+                normalized_timestamp_utc=None,
+                status="invalid",
+                error=(
+                    f"Numeric timestamp '{raw_str}' looks like Unix epoch seconds. "
+                    "Please confirm Unix timestamp format explicitly before importing."
+                ),
+            )
+
     parsed_dt = _parse_datetime_string(raw_str)
     if parsed_dt is None:
         return NormalizedTimestampResult(
@@ -114,7 +245,7 @@ def normalize_timestamp(
 
     # Aware timestamp (contains explicit UTC offset or 'Z')
     if parsed_dt.tzinfo is not None and parsed_dt.utcoffset() is not None:
-        utc_dt = parsed_dt.astimezone(timezone.utc)
+        utc_dt = _apply_clock_offset(parsed_dt.astimezone(timezone.utc), clock_offset_seconds)
         return NormalizedTimestampResult(
             raw_timestamp=raw_str,
             normalized_timestamp_utc=utc_dt,
@@ -178,7 +309,7 @@ def normalize_timestamp(
 
     return NormalizedTimestampResult(
         raw_timestamp=raw_str,
-        normalized_timestamp_utc=utc_fold0,
+        normalized_timestamp_utc=_apply_clock_offset(utc_fold0, clock_offset_seconds),
         status="valid",
         source_timezone_used=tz_name,
     )

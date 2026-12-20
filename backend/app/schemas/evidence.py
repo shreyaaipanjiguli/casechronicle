@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -25,6 +25,7 @@ class EvidenceFileResponse(BaseModel):
     valid_records: int
     invalid_records: int
     uploaded_at: datetime
+    clock_offset_seconds: int = 0
     integrity_note: str = (
         "SHA-256 is computed over original uploaded bytes inside CaseChronicle; "
         "it verifies internal byte integrity, not legal authenticity."
@@ -82,6 +83,15 @@ class ReusableMappingHint(BaseModel):
     overlap_count: int
 
 
+class UnixTimestampHint(BaseModel):
+    """Deterministic hint when sample values resemble numeric Unix epoch timestamps."""
+
+    suggested_format: Literal["unix_seconds", "unix_milliseconds"]
+    sample_raw: str
+    sample_utc_preview: str
+    explanation: str
+
+
 class FieldMappingResponse(BaseModel):
     """Current mapping state, auto-detected suggestions, sample values, and reusable mappings."""
 
@@ -91,6 +101,9 @@ class FieldMappingResponse(BaseModel):
     suggestions: dict[str, FieldSuggestionItem]
     mapping: dict[str, str]
     source_timezone: str | None
+    timestamp_format: str | None = None
+    clock_offset_seconds: int = 0
+    unix_timestamp_hint: UnixTimestampHint | None = None
     is_confirmed: bool
     confirmed_at: datetime | None
     reusable_mappings: list[ReusableMappingHint]
@@ -102,6 +115,8 @@ class FieldMappingUpdateRequest(BaseModel):
 
     mapping: dict[str, str | None] = Field(default_factory=dict)
     source_timezone: str | None = None
+    timestamp_format: Literal["iso_or_text", "unix_seconds", "unix_milliseconds"] | None = None
+    clock_offset_seconds: int = Field(default=0, ge=-86400, le=86400)
     confirm: bool = True
 
 
@@ -122,6 +137,8 @@ class ValidationSummaryRequest(BaseModel):
 
     mapping: dict[str, str | None] | None = None
     source_timezone: str | None = None
+    timestamp_format: Literal["iso_or_text", "unix_seconds", "unix_milliseconds"] | None = None
+    clock_offset_seconds: int | None = Field(default=None, ge=-86400, le=86400)
 
 
 class ValidationSummaryResponse(BaseModel):

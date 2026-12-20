@@ -4,11 +4,11 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid
+from sqlalchemy import ForeignKey, Integer, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
-from app.models.base import CreatedAtMixin, UUIDPrimaryKeyMixin
+from app.models.base import CreatedAtMixin, UTCDateTime, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
     from app.models.case import InvestigationCase
@@ -39,8 +39,8 @@ class Entity(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     identifier_value: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     display_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     event_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    first_seen_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_seen_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_seen_utc: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    last_seen_utc: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
     case: Mapped["InvestigationCase"] = relationship(back_populates="entities")
     event_links: Mapped[list["EventEntity"]] = relationship(

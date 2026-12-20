@@ -12,8 +12,10 @@ from app.schemas.analysis import (
     EntitySummaryResponse,
     FindingResponse,
     FindingReviewRequest,
+    RuleSettingsResponse,
+    RuleThresholds,
 )
-from app.services import analysis_service
+from app.services import analysis_service, rules_service
 
 router = APIRouter(tags=["Correlation & Findings"])
 
@@ -118,4 +120,37 @@ def review_finding_endpoint(
     """Persist analyst verification or dismissal decision on a finding."""
     return analysis_service.review_finding(
         db, finding_id=finding_id, payload=payload, case_id=case_id
+    )
+
+
+@router.get(
+    "/cases/{case_id}/rule-settings",
+    response_model=RuleSettingsResponse,
+    summary="Get deterministic pattern-rule thresholds and rule descriptions for a case",
+)
+def get_rule_settings_endpoint(
+    case_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> RuleSettingsResponse:
+    """Return active rule thresholds, defaults, and R1-R8 explanations."""
+    return rules_service.get_rule_settings(db, case_id)
+
+
+@router.put(
+    "/cases/{case_id}/rule-settings",
+    response_model=RuleSettingsResponse,
+    summary="Update deterministic pattern-rule thresholds for a case",
+)
+def update_rule_settings_endpoint(
+    case_id: uuid.UUID,
+    payload: RuleThresholds,
+    reset_to_defaults: bool = Query(default=False, description="Reset thresholds back to defaults"),
+    db: Session = Depends(get_db),
+) -> RuleSettingsResponse:
+    """Persist rule threshold adjustments and record change in AuditLog."""
+    return rules_service.update_rule_settings(
+        db,
+        case_id=case_id,
+        thresholds=payload,
+        reset_to_defaults=reset_to_defaults,
     )

@@ -136,6 +136,8 @@ def validate_evidence_endpoint(
         evidence_id=evidence_id,
         draft_mapping=payload.mapping if payload else None,
         draft_timezone=payload.source_timezone if payload else None,
+        draft_timestamp_format=payload.timestamp_format if payload else None,
+        draft_clock_offset_seconds=payload.clock_offset_seconds if payload else None,
     )
 
 

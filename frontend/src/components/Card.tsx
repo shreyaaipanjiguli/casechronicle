@@ -17,11 +17,11 @@ export function Card({
 }: CardProps) {
   return (
     <section
-      className={`rounded-2xl border border-slate-200/80 bg-white shadow-sm ${className}`}
+      className={`min-w-0 max-w-full rounded-2xl border border-slate-200/80 bg-white shadow-sm ${className}`}
     >
       {(title || subtitle || headerAction) && (
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
-          <div>
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-6">
+          <div className="min-w-0 flex-1">
             {title && (
               <h2 className="text-base font-semibold tracking-tight text-slate-900">
                 {title}
@@ -34,7 +34,7 @@ export function Card({
           {headerAction && <div className="shrink-0">{headerAction}</div>}
         </header>
       )}
-      <div className="p-6">{children}</div>
+      <div className="min-w-0 p-4 sm:p-6">{children}</div>
     </section>
   );
 }

@@ -1,0 +1,3 @@
+event_id,timestamp,event_type,user_id,ip_address,device_id,transaction_id,summary
+TXN001,1797589800,transaction,vendor_svc,203.0.113.21,gateway-pay-01,TXN-9042,Automated payout transaction with no preceding login
+TXN002,1797568560,download,maya_r,192.0.2.10,laptop-maya-01,,Mirror export record matching FILE002 at 10:06 IST

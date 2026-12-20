@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Clock, FileCode2, Loader2, ShieldCheck, X } from "lucide-react";
 import { StatusPill } from "./StatusPill";
+import { useExpertMode } from "../hooks/useExpertMode";
+import { InfoTip } from "./InfoTip";
 import { extractApiError } from "../services/apiClient";
 import { getEventDetail, getEventRaw } from "../services/timelineService";
 import type { EventDetailResponse, RawEventInspectionResponse } from "../types/timeline";
@@ -17,10 +19,16 @@ export function RawEventInspectorModal({
   caseId,
   onClose,
 }: RawEventInspectorModalProps) {
+  const { isExpert } = useExpertMode();
+  const [showRawJson, setShowRawJson] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<EventDetailResponse | null>(null);
   const [raw, setRaw] = useState<RawEventInspectionResponse | null>(null);
+
+  useEffect(() => {
+    setShowRawJson(isExpert);
+  }, [isExpert, eventId]);
 
   useEffect(() => {
     if (!eventId) return;
@@ -55,10 +63,26 @@ export function RawEventInspectorModal({
     };
   }, [eventId, caseId]);
 
+  useEffect(() => {
+    if (!eventId) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [eventId, onClose]);
+
   if (!eventId) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="raw-record-modal-title"
+    >
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-blue-50/70 via-indigo-50/60 to-teal-50/60 px-6 py-4">
           <div className="flex items-center gap-3">
@@ -66,7 +90,10 @@ export function RawEventInspectorModal({
               <FileCode2 className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2
+                id="raw-record-modal-title"
+                className="text-base font-bold text-slate-900"
+              >
                 Original Record Details
               </h2>
               <p className="text-xs text-slate-600">
@@ -219,12 +246,36 @@ export function RawEventInspectorModal({
               )}
 
               <div>
-                <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Untouched Original Record (Raw Fields &amp; Values)
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <span>Untouched Original Fields &amp; Values</span>
+                    <InfoTip glossaryKey="sha256" />
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowRawJson((v) => !v)}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    {showRawJson ? "Show Simple Table" : "View Raw JSON"}
+                  </button>
                 </div>
-                <pre className="max-h-72 overflow-auto rounded-2xl border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-relaxed text-slate-800">
-                  {JSON.stringify(raw.raw_record, null, 2)}
-                </pre>
+
+                {showRawJson ? (
+                  <pre className="max-h-72 overflow-auto rounded-2xl border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-relaxed text-slate-800">
+                    {JSON.stringify(raw.raw_record, null, 2)}
+                  </pre>
+                ) : (
+                  <div className="grid gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-xs sm:grid-cols-2">
+                    {Object.entries(raw.raw_record).map(([k, v]) => (
+                      <div key={k} className="rounded-xl bg-white p-2.5 ring-1 ring-slate-100">
+                        <div className="font-semibold text-slate-500">{k}</div>
+                        <div className="mt-0.5 break-all font-medium text-slate-900">
+                          {v === null || v === undefined || v === "" ? "—" : String(v)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </>
           )}

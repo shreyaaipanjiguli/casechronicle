@@ -1,6 +1,7 @@
 """ORM model exports so SQLAlchemy and Alembic discover every entity."""
 
 from app.models.audit import AuditLog
+from app.models.bookmark import EventBookmark
 from app.models.case import InvestigationCase
 from app.models.entity import Entity, EventEntity
 from app.models.event import Event
@@ -15,6 +16,7 @@ __all__ = [
     "Event",
     "Entity",
     "EventEntity",
+    "EventBookmark",
     "Finding",
     "AuditLog",
 ]

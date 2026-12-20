@@ -6,9 +6,11 @@ import uuid
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 from xml.sax.saxutils import escape
 
+from reportlab.graphics.charts.barcharts import VerticalBarChart
+from reportlab.graphics.shapes import Drawing, String as DrawingString
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -25,12 +27,15 @@ from sqlalchemy import asc, select
 from sqlalchemy.orm import Session
 
 from app.models.audit import AuditLog
+from app.models.bookmark import EventBookmark
 from app.models.entity import Entity, EventEntity
 from app.models.event import Event
 from app.models.evidence import EvidenceFile
 from app.models.finding import Finding
+from app.models.mapping import FieldMapping
 from app.services.audit_service import record_audit_log
 from app.services.case_service import get_case_or_404
+from app.services.rules_service import get_effective_thresholds
 
 NAVY_DARK = colors.HexColor("#1E1B4B")
 NAVY_MID = colors.HexColor("#4338CA")
@@ -127,6 +132,16 @@ def _build_styles() -> dict[str, ParagraphStyle]:
             spaceBefore=14,
             spaceAfter=6,
         ),
+        "h2": ParagraphStyle(
+            "SectionH2",
+            parent=base["Heading3"],
+            fontName="Helvetica-Bold",
+            fontSize=10.5,
+            leading=14,
+            textColor=NAVY_MID,
+            spaceBefore=10,
+            spaceAfter=4,
+        ),
         "body": ParagraphStyle(
             "BodyTextCC",
             parent=base["Normal"],
@@ -215,11 +230,55 @@ def _callout_box(text: str, style: ParagraphStyle, bg: colors.Color = WARN_BG) -
     return box
 
 
+def _build_hourly_activity_chart(valid_events: list[Event]) -> Drawing | None:
+    """Create a ReportLab bar chart showing UTC event counts across hours 00-23."""
+    if not valid_events:
+        return None
+    hour_counts = [0] * 24
+    for ev in valid_events:
+        if ev.normalized_timestamp_utc is None:
+            continue
+        dt = ev.normalized_timestamp_utc
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
+        hour_counts[dt.hour] += 1
+
+    drawing = Drawing(510, 145)
+    drawing.add(
+        DrawingString(
+            0,
+            132,
+            "Activity by Hour of Day (UTC, 00:00 - 23:00)",
+            fontName="Helvetica-Bold",
+            fontSize=9,
+            fillColor=NAVY_DARK,
+        )
+    )
+    chart = VerticalBarChart()
+    chart.x = 28
+    chart.y = 22
+    chart.height = 95
+    chart.width = 470
+    chart.data = [hour_counts]
+    chart.bars[0].fillColor = NAVY_MID
+    chart.bars[0].strokeColor = NAVY_DARK
+    chart.valueAxis.valueMin = 0
+    chart.valueAxis.valueStep = max(1, (max(hour_counts) + 3) // 4)
+    chart.valueAxis.labels.fontSize = 7
+    chart.categoryAxis.categoryNames = [f"{h:02d}" for h in range(24)]
+    chart.categoryAxis.labels.fontSize = 6.5
+    drawing.add(chart)
+    return drawing
+
+
 def generate_case_pdf_report(
     db: Session,
     *,
     case_id: uuid.UUID,
     timeline_limit: int = 200,
+    report_mode: Literal["full", "short"] = "full",
 ) -> GeneratedPdfReport:
     """Build a complete, traceable ReportLab PDF investigation report from real DB records."""
     case = get_case_or_404(db, case_id)
@@ -298,6 +357,23 @@ def generate_case_pdf_report(
         ).all()
     )
 
+    bookmarks = db.execute(
+        select(EventBookmark, Event)
+        .join(Event, EventBookmark.event_id == Event.id)
+        .where(EventBookmark.case_id == case.id)
+        .order_by(asc(Event.normalized_timestamp_utc), asc(EventBookmark.created_at))
+    ).all()
+
+    mappings_by_file: dict[uuid.UUID, FieldMapping] = {
+        fm.evidence_file_id: fm
+        for fm in db.scalars(
+            select(FieldMapping)
+            .join(EvidenceFile, FieldMapping.evidence_file_id == EvidenceFile.id)
+            .where(EvidenceFile.case_id == case.id)
+        ).all()
+    }
+    thresholds = get_effective_thresholds(case)
+
     # Record PDF generation in AuditLog before rendering Audit History (flush only; commit after build)
     record_audit_log(
         db,
@@ -307,11 +383,13 @@ def generate_case_pdf_report(
         entity_id=str(case.id),
         details={
             "report_id": report_id,
+            "report_mode": report_mode,
             "evidence_files_count": len(evidence_files),
             "timeline_events_included": min(len(valid_events), timeline_limit),
             "timeline_events_total": len(valid_events),
             "quarantined_records_count": len(quarantined_events),
             "findings_count": len(findings),
+            "bookmarks_count": len(bookmarks),
         },
     )
     db.flush()
@@ -361,12 +439,12 @@ def generate_case_pdf_report(
 
     story: list[Any] = []
 
-    # A. Report Cover
-    story.append(_p("CASECHRONICLE · INVESTIGATION REPORT", styles["cover_kicker"]))
+    # A. Report Cover & Executive Summary + Table of Contents
+    story.append(_p(f"CASECHRONICLE · INVESTIGATION REPORT ({report_mode.upper()})", styles["cover_kicker"]))
     story.append(_p(f"Investigation Summary: {case.title}", styles["cover_title"]))
     story.append(
         _p(
-            "Understand your digital evidence. One clear story at a time.",
+            "From scattered digital records to one clear investigation timeline.",
             styles["body"],
         )
     )
@@ -377,7 +455,19 @@ def generate_case_pdf_report(
             styles["notice"],
         )
     )
-    story.append(Spacer(1, 10))
+    story.append(Spacer(1, 8))
+
+    if report_mode == "full":
+        toc_text = (
+            "Table of Contents:  "
+            "A. Executive Summary  |  B. Investigation Overview & Activity Chart  |  "
+            "C. Evidence Inventory  |  D. Methodology, Assumptions & Rule Settings  |  "
+            "E. Chronological Timeline  |  F. Shared Details  |  G. Duplicate Candidates  |  "
+            "H. Key Events & Findings Review  |  I. Data Quality & Integrity Verification  |  "
+            "J. Activity History  |  K. Limitations, Glossary & Disclaimer"
+        )
+        story.append(_p(toc_text, styles["td"]))
+        story.append(Spacer(1, 6))
 
     cover_rows = [
         [_p("Investigation Detail", styles["th"]), _p("Value", styles["th"])],
@@ -411,10 +501,16 @@ def generate_case_pdf_report(
         [_p("Records Needing Attention", styles["td"]), _p(str(len(quarantined_events)), styles["td"])],
         [_p("Shared Details Found", styles["td"]), _p(f"{len(entities)} total ({cross_source_entities} across multiple files)", styles["td"])],
         [_p("Repeated Activity Groups", styles["td"]), _p(f"{len(dup_groups)} group(s)", styles["td"])],
+        [_p("Key Events Bookmarked", styles["td"]), _p(str(len(bookmarks)), styles["td"])],
         [_p("Insights & Findings", styles["td"]), _p(str(len(findings)), styles["td"])],
         [_p("Activity Date Range (UTC)", styles["td"]), _p(date_range_str, styles["mono"])],
     ]
     story.append(_styled_table(overview_rows, [205, 327]))
+
+    hourly_chart = _build_hourly_activity_chart(valid_events)
+    if hourly_chart is not None:
+        story.append(Spacer(1, 10))
+        story.append(hourly_chart)
 
     # C. Uploaded Files (Evidence Inventory)
     story.append(_p("C. Uploaded Files (Evidence Inventory)", styles["h1"]))
@@ -468,6 +564,47 @@ def generate_case_pdf_report(
     for pt in methodology_points:
         story.append(_p(pt, styles["body"]))
 
+    recorded_assumptions: list[str] = []
+    for entry in audit_logs:
+        if entry.action == "quick_import_completed" and isinstance(entry.details_json, dict):
+            fname = entry.details_json.get("filename") or "uploaded file"
+            for item in entry.details_json.get("assumptions") or []:
+                recorded_assumptions.append(f"{fname}: {item}")
+    if recorded_assumptions:
+        story.append(_p("Recorded Import Assumptions:", styles["h2"]))
+        for item in recorded_assumptions[:40]:
+            story.append(_p(f"- {item}", styles["body"]))
+
+    clock_offsets: list[str] = []
+    for ef in evidence_files:
+        fm = mappings_by_file.get(ef.id)
+        if fm and fm.clock_offset_seconds:
+            mins = fm.clock_offset_seconds / 60.0
+            direction = "added" if fm.clock_offset_seconds > 0 else "subtracted"
+            clock_offsets.append(
+                f"{ef.original_filename}: Clock offset correction applied ({fm.clock_offset_seconds:+d}s / {abs(mins):.1f}m {direction} after UTC conversion; raw timestamps unchanged)."
+            )
+    if clock_offsets:
+        story.append(_p("Confirmed Clock Offset Corrections:", styles["h2"]))
+        for co in clock_offsets:
+            story.append(_p(f"- {co}", styles["body"]))
+
+    story.append(_p("Pattern Rule Thresholds Applied (R1–R8):", styles["h2"]))
+    th_dump = thresholds.model_dump()
+    rule_cfg_text = (
+        f"R1 >= {th_dump['many_addresses_min_ips']} IPs in {th_dump['many_addresses_window_minutes']}m  |  "
+        f"R2 >= {th_dump['shared_device_min_accounts']} accounts in {th_dump['shared_device_window_minutes']}m  |  "
+        f"R3 login lookback {th_dump['txn_without_login_lookback_hours']}h  |  "
+        f"R4 after-logout {'enabled' if th_dump['activity_after_logout_enabled'] else 'disabled'}  |  "
+        f"R5 >= {th_dump['burst_min_events']} events in {th_dump['burst_window_minutes']}m  |  "
+        f"R6 quiet gap >= {th_dump['quiet_gap_hours']}h  |  "
+        f"R7 work hours {th_dump['work_hours_start']:02d}:00-{th_dump['work_hours_end']:02d}:00 ({case.default_timezone})  |  "
+        f"R8 access->download {th_dump['access_download_window_minutes']}m"
+    )
+    story.append(_p(rule_cfg_text, styles["body"]))
+
+    effective_limit = min(timeline_limit, 30) if report_mode == "short" else timeline_limit
+
     # E. Chronological Timeline
     story.append(PageBreak())
     story.append(_p("E. Chronological Timeline (Unified Chronological Timeline, UTC)", styles["h1"]))
@@ -475,13 +612,13 @@ def generate_case_pdf_report(
     if total_valid == 0:
         story.append(_p("No valid normalized timeline events exist for this case.", styles["body"]))
     else:
-        shown_events = valid_events[:timeline_limit]
-        if total_valid > timeline_limit:
+        shown_events = valid_events[:effective_limit]
+        if total_valid > effective_limit:
             story.append(
                 _callout_box(
-                    f"TIMELINE TRUNCATION DISCLOSURE: This PDF displays the earliest {timeline_limit} "
-                    f"of {total_valid} normalized timeline events due to report length limits. "
-                    f"The remaining {total_valid - timeline_limit} event(s) remain preserved in CaseChronicle "
+                    f"TIMELINE TRUNCATION DISCLOSURE: This PDF displays the earliest {effective_limit} "
+                    f"of {total_valid} normalized timeline events due to report length limits ({report_mode} mode). "
+                    f"The remaining {total_valid - effective_limit} event(s) remain preserved in CaseChronicle "
                     f"and are accessible via the paginated Timeline API.",
                     styles["notice"],
                 )
@@ -611,8 +748,24 @@ def generate_case_pdf_report(
             )
         story.append(_styled_table(dup_rows, [90, 232, 210]))
 
-    # H. Investigator Notes, Findings & Review
-    story.append(_p("H. Insights, Findings and Investigator Review", styles["h1"]))
+    # H. Key Events, Insights, Findings & Review
+    story.append(_p("H. Key Events, Insights, Findings and Investigator Review", styles["h1"]))
+    if bookmarks:
+        story.append(_p("Bookmarked Key Events:", styles["h2"]))
+        bm_rows: list[list[Any]] = [
+            [_p("UTC Timestamp", styles["th"]), _p("Activity & Source", styles["th"]), _p("Investigator Note", styles["th"])]
+        ]
+        for bm, ev in bookmarks:
+            src_name = evidence_map[ev.evidence_file_id].original_filename if ev.evidence_file_id in evidence_map else str(ev.evidence_file_id)
+            bm_rows.append(
+                [
+                    _p(_fmt_dt(ev.normalized_timestamp_utc), styles["mono"]),
+                    _p(f"{ev.event_type or '—'} ({src_name} row #{ev.record_index})", styles["td"]),
+                    _p(bm.note or "Starred key event.", styles["td"]),
+                ]
+            )
+        story.append(_styled_table(bm_rows, [125, 195, 212]))
+        story.append(Spacer(1, 6))
     story.append(
         _p(
             "Distinction: Automated findings below are deterministically generated by CaseChronicle rules "
@@ -658,8 +811,24 @@ def generate_case_pdf_report(
             )
         story.append(_styled_table(fnd_rows, [95, 217, 90, 130]))
 
-    # I. Records Needing Attention — Data Quality and Limitations
-    story.append(_p("I. Records Needing Attention — Data Quality and Limitations", styles["h1"]))
+    # I. Records Needing Attention — Data Quality and Limitations (Integrity Verification)
+    story.append(_p("I. Records Needing Attention — Data Quality and Limitations (Integrity Verification)", styles["h1"]))
+    last_verify = next(
+        (entry for entry in reversed(audit_logs) if entry.action == "evidence_integrity_verified"),
+        None,
+    )
+    if last_verify and isinstance(last_verify.details_json, dict):
+        vd = last_verify.details_json
+        verify_summary = (
+            f"Last integrity check ({_fmt_dt(last_verify.created_at)}): "
+            f"{vd.get('ok_count', 0)} OK, {vd.get('mismatch_count', 0)} MISMATCH, {vd.get('missing_count', 0)} MISSING."
+        )
+        if vd.get("mismatched_files"):
+            verify_summary += f" Mismatched files: {', '.join(vd['mismatched_files'])}."
+    else:
+        verify_summary = "No manual bulk file verification run yet (SHA-256 was captured at upload)."
+    story.append(_p(verify_summary, styles["body"]))
+    story.append(Spacer(1, 4))
     dq_rows = [
         [_p("Quarantine / Limitation Category", styles["th"]), _p("Count / Details", styles["th"])],
         [_p("Missing Timestamps", styles["td"]), _p(str(missing_ts), styles["td"])],
@@ -686,29 +855,40 @@ def generate_case_pdf_report(
     ]
     story.append(_styled_table(dq_rows, [185, 347]))
 
-    # J. Activity & Audit History
-    story.append(_p("J. Activity & Audit History", styles["h1"]))
-    if not audit_logs:
-        story.append(_p("No audit log entries recorded for this case.", styles["body"]))
-    else:
-        audit_rows: list[list[Any]] = [
-            [
-                _p("Timestamp (UTC)", styles["th"]),
-                _p("Action", styles["th"]),
-                _p("Actor", styles["th"]),
-                _p("Sanitized Details", styles["th"]),
-            ]
-        ]
-        for entry in audit_logs:
-            audit_rows.append(
+    # J. Activity & Audit History (Full mode only for compact ~3-page short reports)
+    if report_mode == "full":
+        story.append(_p("J. Activity & Audit History", styles["h1"]))
+        if not audit_logs:
+            story.append(_p("No audit log entries recorded for this case.", styles["body"]))
+        else:
+            audit_rows: list[list[Any]] = [
                 [
-                    _p(_fmt_dt(entry.created_at), styles["mono"]),
-                    _p(entry.action, styles["td"]),
-                    _p(entry.actor, styles["td"]),
-                    _p(_sanitize_audit_details(entry.details_json), styles["mono"]),
+                    _p("Timestamp (UTC)", styles["th"]),
+                    _p("Action", styles["th"]),
+                    _p("Actor", styles["th"]),
+                    _p("Sanitized Details", styles["th"]),
                 ]
-            )
-        story.append(_styled_table(audit_rows, [110, 105, 65, 252]))
+            ]
+            for entry in audit_logs:
+                audit_rows.append(
+                    [
+                        _p(_fmt_dt(entry.created_at), styles["mono"]),
+                        _p(entry.action, styles["td"]),
+                        _p(entry.actor, styles["td"]),
+                        _p(_sanitize_audit_details(entry.details_json), styles["mono"]),
+                    ]
+                )
+            story.append(_styled_table(audit_rows, [110, 105, 65, 252]))
+
+        story.append(_p("Glossary Appendix (Plain-English Guide)", styles["h2"]))
+        glossary_items = [
+            "File Fingerprint (SHA-256): Unique 64-character check confirming whether stored bytes stayed identical.",
+            "Normalized UTC Clock: Shared universal time used so events from different regions appear in exact chronological order.",
+            "Shared Details (Correlation Lead): Exact matching account, IP, device, or transaction ID across events; never proof of identity.",
+            "Records Needing Attention (Quarantined): Rows with missing, unreadable, or ambiguous dates preserved separately instead of being deleted.",
+        ]
+        for g in glossary_items:
+            story.append(_p(f"- {g}", styles["body"]))
 
     # K. Limitations and Disclaimer
     story.append(_p("K. Limitations and Disclaimer", styles["h1"]))

@@ -14,7 +14,7 @@ import type {
   CaseUpdatePayload,
   InvestigationCase,
 } from "../types/case";
-import { COMMON_TIMEZONES } from "../utils/formatters";
+import { detectBrowserTimezone, TimezonePicker } from "./TimezonePicker";
 
 interface CaseFormModalProps {
   open: boolean;
@@ -48,7 +48,7 @@ export function CaseFormModal({
   const [title, setTitle] = useState("");
   const [caseNumber, setCaseNumber] = useState("");
   const [description, setDescription] = useState("");
-  const [defaultTimezone, setDefaultTimezone] = useState("UTC");
+  const [defaultTimezone, setDefaultTimezone] = useState(() => detectBrowserTimezone());
   const [status, setStatus] = useState<CaseStatus>("open");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [createdCase, setCreatedCase] = useState<InvestigationCase | null>(null);
@@ -67,10 +67,21 @@ export function CaseFormModal({
       setTitle("");
       setCaseNumber("");
       setDescription("");
-      setDefaultTimezone("UTC");
+      setDefaultTimezone(detectBrowserTimezone());
       setStatus("open");
     }
   }, [open, mode, initialCase]);
+
+  useEffect(() => {
+    if (!open || submitting) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, submitting, onClose]);
 
   if (!open) return null;
 
@@ -98,11 +109,19 @@ export function CaseFormModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="case-form-modal-title"
+    >
       <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-blue-50/70 via-indigo-50/60 to-teal-50/60 px-6 py-4">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
+            <h2
+              id="case-form-modal-title"
+              className="text-base font-bold text-slate-900"
+            >
               {createdCase
                 ? "Your investigation is ready!"
                 : mode === "create"
@@ -209,6 +228,20 @@ export function CaseFormModal({
               />
             </div>
 
+            <div>
+              <label className="block text-sm font-medium text-slate-800">
+                Where did this happen?
+              </label>
+              <p className="mb-2 mt-0.5 text-xs text-slate-500">
+                Preselected from your computer clock. We use this when records do not include a timezone.
+              </p>
+              <TimezonePicker
+                value={defaultTimezone}
+                onChange={setDefaultTimezone}
+                suggestedValue={detectBrowserTimezone()}
+              />
+            </div>
+
             {mode === "edit" && (
               <div>
                 <label className="block text-sm font-medium text-slate-800">
@@ -235,7 +268,7 @@ export function CaseFormModal({
                 onClick={() => setShowAdvanced((v) => !v)}
                 className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-medium text-slate-600 hover:text-slate-900"
               >
-                <span>Optional details (reference ID &amp; default timezone)</span>
+                <span>Optional details (reference ID)</span>
                 {showAdvanced ? (
                   <ChevronUp className="h-4 w-4" />
                 ) : (
@@ -244,7 +277,7 @@ export function CaseFormModal({
               </button>
 
               {showAdvanced && (
-                <div className="grid gap-3 border-t border-slate-200/70 p-4 sm:grid-cols-2">
+                <div className="border-t border-slate-200/70 p-4">
                   <div>
                     <label className="block text-xs font-medium text-slate-700">
                       Reference Code
@@ -259,22 +292,6 @@ export function CaseFormModal({
                       placeholder="Created automatically"
                       className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700">
-                      Default Timezone
-                    </label>
-                    <select
-                      value={defaultTimezone}
-                      onChange={(e) => setDefaultTimezone(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
-                    >
-                      {COMMON_TIMEZONES.map((tz) => (
-                        <option key={tz} value={tz}>
-                          {tz}
-                        </option>
-                      ))}
-                    </select>
                   </div>
                 </div>
               )}

@@ -2,6 +2,7 @@
 
 import math
 import uuid
+from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -10,9 +11,11 @@ from fastapi import HTTPException, status
 from sqlalchemy import and_, asc, desc, func, not_, or_, select
 from sqlalchemy.orm import Session
 
+from app.models.bookmark import EventBookmark
 from app.models.entity import Entity, EventEntity
 from app.models.event import Event
 from app.models.evidence import EvidenceFile
+from app.models.finding import Finding
 from app.schemas.timeline import (
     EventDetailResponse,
     ExtractedIdentifiers,
@@ -92,6 +95,9 @@ def get_case_timeline(
     end_utc: datetime | None = None,
     timestamp_status: str | None = "valid",
     duplicate_only: bool = False,
+    cross_source_only: bool = False,
+    flagged_by_rule_only: bool = False,
+    bookmarked_only: bool = False,
 ) -> TimelineResponse:
     """Query unified chronological timeline events from the database with rich filtering."""
     get_case_or_404(db, case_id)
@@ -139,6 +145,61 @@ def get_case_timeline(
         conditions.append(Event.transaction_id.ilike(f"%{transaction.strip()}%"))
     if duplicate_only:
         conditions.append(Event.duplicate_group_id.is_not(None))
+
+    bookmarked_ids = set(
+        db.scalars(
+            select(EventBookmark.event_id).where(EventBookmark.case_id == case_id)
+        ).all()
+    )
+    if bookmarked_only:
+        if not bookmarked_ids:
+            conditions.append(Event.id.is_(None))
+        else:
+            conditions.append(Event.id.in_(bookmarked_ids))
+
+    if cross_source_only:
+        link_rows = db.execute(
+            select(EventEntity.entity_id, EventEntity.event_id, Event.evidence_file_id)
+            .join(Event, EventEntity.event_id == Event.id)
+            .where(EventEntity.case_id == case_id)
+        ).all()
+        ent_files: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+        ent_events: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+        for ent_id, ev_id, file_id in link_rows:
+            ent_files[ent_id].add(file_id)
+            ent_events[ent_id].add(ev_id)
+        cross_ids: set[uuid.UUID] = set()
+        for ent_id, files_set in ent_files.items():
+            if len(files_set) >= 2:
+                cross_ids.update(ent_events[ent_id])
+        if not cross_ids:
+            conditions.append(Event.id.is_(None))
+        else:
+            conditions.append(Event.id.in_(cross_ids))
+
+    if flagged_by_rule_only:
+        rule_findings = db.scalars(
+            select(Finding).where(
+                Finding.case_id == case_id,
+                Finding.finding_type.like("pattern_rule_%"),
+            )
+        ).all()
+        flagged_ids: set[uuid.UUID] = set()
+        for rf in rule_findings:
+            if rf.event_id is not None:
+                flagged_ids.add(rf.event_id)
+            if isinstance(rf.details_json, dict) and isinstance(
+                rf.details_json.get("event_ids"), list
+            ):
+                for raw_id in rf.details_json["event_ids"]:
+                    try:
+                        flagged_ids.add(uuid.UUID(str(raw_id)))
+                    except (ValueError, TypeError):
+                        continue
+        if not flagged_ids:
+            conditions.append(Event.id.is_(None))
+        else:
+            conditions.append(Event.id.in_(flagged_ids))
 
     start_bound = _ensure_utc(start_utc)
     end_bound = _ensure_utc(end_utc)
@@ -202,6 +263,7 @@ def get_case_timeline(
             transaction_id=ev.transaction_id,
             summary=ev.summary,
             duplicate_group_id=ev.duplicate_group_id,
+            is_bookmarked=(ev.id in bookmarked_ids),
         )
         for ev, filename in rows
     ]

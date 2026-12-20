@@ -4,11 +4,11 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import BigInteger, ForeignKey, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
-from app.models.base import UUIDPrimaryKeyMixin, utc_now
+from app.models.base import UTCDateTime, UUIDPrimaryKeyMixin, utc_now
 
 if TYPE_CHECKING:
     from app.models.case import InvestigationCase
@@ -40,7 +40,7 @@ class EvidenceFile(UUIDPrimaryKeyMixin, Base):
     valid_records: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     invalid_records: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     uploaded_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime(),
         default=utc_now,
         nullable=False,
     )

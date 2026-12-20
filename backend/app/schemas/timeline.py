@@ -43,6 +43,7 @@ class TimelineEventItem(BaseModel):
     transaction_id: str | None
     summary: str | None
     duplicate_group_id: str | None
+    is_bookmarked: bool = False
 
 
 class TimelineResponse(BaseModel):
@@ -106,6 +107,7 @@ class EventDetailResponse(BaseModel):
     extracted_identifiers: ExtractedIdentifiers
     summary: str | None
     duplicate_group_id: str | None
+    is_bookmarked: bool = False
     original_record_reference: OriginalRecordReference
     linked_entities: list[LinkedEntitySummary]
 
