@@ -6,7 +6,11 @@ CaseChronicle is an investigation workspace that brings activity records from di
 
 **Hackday 2.0 · FOR02 — Digital Crime Timeline Reconstructor**
 
-[**Open the live application**](https://casechronicle-frontend.onrender.com/)
+## Try CaseChronicle
+
+[**▶ TRY THE LIVE DEMO**](https://casechronicle-frontend.onrender.com/)
+
+The live application opens on the CaseChronicle landing page. Select **Try the Demo** to enter the preloaded sample investigation and explore the complete investigation workspace. No account is required.
 
 ---
 
